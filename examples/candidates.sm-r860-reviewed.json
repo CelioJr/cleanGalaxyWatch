@@ -5,9 +5,9 @@
   },
   "review_status": "Reviewed candidate associations only. This is not a validated profile or evidence of battery gain.",
   "review_notes": [
-    "The owner confirmed that voice assistants, Bixby, Google Assistant, and watch payments are unused.",
+    "The owner confirmed that voice assistants, including Bixby, Google Assistant, and Gemini, and watch payments are unused.",
     "A read-only ADB inventory of the owner's connected watch listed these four candidate packages as active.",
-    "Google Play currently identifies com.google.android.wearable.assistant as Google Gemini on Wear OS; confirm the owner also does not use Gemini before considering that candidate.",
+    "Google Play currently identifies com.google.android.wearable.assistant as Google Gemini on Wear OS; the owner confirmed Gemini is unused on this watch.",
     "Samsung Internet was absent from the reviewed inventory and is not included."
   ],
   "sources": [
@@ -46,7 +46,7 @@
     {
       "package": "com.google.android.wearable.assistant",
       "function": "google-assistant",
-      "reason": "The owner does not use voice assistants. Google Play now lists this package as Google Gemini on Wear OS, so confirm Gemini is also unused; disabling it may remove watch assistant features. No battery gain is guaranteed.",
+      "reason": "The owner confirmed Google Assistant and Gemini are unused on this watch. Google Play lists this package as Google Gemini on Wear OS; disabling it may remove watch assistant features. No battery gain is guaranteed.",
       "risk": "high",
       "group": "03-google-assistant"
     },
