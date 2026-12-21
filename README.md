@@ -1,6 +1,6 @@
 # cleanGalaxyWatch
 
-Ferramentas para investigar bateria e desempenho do Galaxy Watch 4 durante exercícios. O CLI já oferece inventário, prévia, snapshot de configuração, aplicação de **um pacote por vez** e rollback. A validação no relógio real ainda está prevista no [ticket #7](https://github.com/CelioJr/cleanGalaxyWatch/issues/7).
+Ferramentas para investigar bateria e desempenho do Galaxy Watch 4 durante exercícios. O CLI oferece inventário, prévia, snapshot de configuração, aplicação aprovada por grupos e rollback individual ou total. A validação no relógio real ainda está prevista no [ticket #7](https://github.com/CelioJr/cleanGalaxyWatch/issues/7).
 
 ## Requisitos
 
@@ -46,21 +46,35 @@ Crie um snapshot de configuração antes de qualquer alteração:
 python3 scripts/watchctl.py snapshot
 ```
 
-O snapshot e o histórico ficam em `~/Library/Application Support/cleanGalaxyWatch`, fora do repositório. O snapshot não é sobrescrito. Depois de revisar o plano, aplique **um** candidato por vez:
+O snapshot e o histórico ficam em `~/Library/Application Support/cleanGalaxyWatch`, fora do repositório. O snapshot não é sobrescrito. Depois de revisar o plano, aplique um grupo por etapa:
 
 ```sh
-python3 scripts/watchctl.py apply --catalog .local/candidates.json --dispensable music --package com.example.music
+python3 scripts/watchctl.py apply --catalog .local/candidates.json --dispensable music --group media
 ```
 
-O CLI mostra a prévia e pede que você digite o nome exato do pacote para aprovar. O pacote do exemplo é fictício; substitua-o por um candidato real da prévia. Esta versão usa apenas `pm disable-user --user 0` e exige rollback antes de aplicar outro pacote.
+O CLI mostra a prévia de cada candidato do grupo, com pacote, risco e motivo, e pede que você digite o nome exato do grupo para aprovar. O pacote do exemplo é fictício; substitua-o por candidatos reais da prévia. Para aprovar só um pacote, use `--package <pacote>` no lugar de `--group <grupo>`. As escritas usam apenas `pm disable-user --user 0`.
 
-Para restaurar a mudança registrada:
+Se um pacote falhar, o grupo para imediatamente. O histórico mantém cada pacote concluído como `applied` e a tentativa com resultado incerto como `unconfirmed`; os pacotes seguintes não são tentados. Verifique o relógio e use o rollback para recuperar o que já mudou antes de tentar novamente.
+
+Depois de cada grupo, confira rapidamente Samsung Health, frequência cardíaca, GPS, sincronização, notificações e chamadas no relógio. Se uma função essencial falhar, pare a otimização e faça rollback antes de prosseguir.
+
+Para restaurar a mudança de um pacote:
 
 ```sh
 python3 scripts/watchctl.py rollback --package com.example.music
 ```
 
-Se o pacote ainda estiver desativado, o CLI pede que você digite o nome exato novamente antes de reativá-lo. Isso permite revisar uma mudança feita manualmente desde a aplicação. Se a conexão ADB cair, reconecte o relógio antes do rollback; o endereço Wi-Fi pode mudar, mas a identidade estável do dispositivo continua vinculada ao snapshot. O histórico preserva tentativas de aplicação ou restauração não confirmadas. O snapshot de configuração cobre apenas o estado dos pacotes e mudanças feitas pelo CLI; não é backup dos dados pessoais ou apps.
+Para restaurar todas as mudanças registradas, em ordem inversa:
+
+```sh
+python3 scripts/watchctl.py rollback --all
+```
+
+O rollback total mostra a lista de pacotes e pede `ALL`; cada pacote que precisa de escrita pede também sua confirmação exata. O CLI só toca em pacotes com operação registrada no histórico. Se o estado divergiu por uma ação externa, ele pede aprovação específica antes de desativar de novo; se o pacote já voltou ao estado anterior, registra que não precisou escrever. O histórico preserva tentativas de aplicação ou restauração não confirmadas.
+
+Se a conexão ADB cair, reconecte o relógio antes do rollback: pareamento Wi-Fi (`adb pair`) se necessário, conexão (`adb connect`) e confirmação de um único relógio com `adb devices -l`. O endereço Wi-Fi pode mudar, mas a identidade estável do dispositivo continua vinculada ao snapshot.
+
+Uma atualização do sistema ou mudança de variante invalida o snapshot da sessão para novas aplicações. O `apply` sempre refaz inventário e prévia e recusa uma variante, versão ou build diferente. Execute `inspect` e `plan` para revisar o estado atualizado, depois crie um snapshot em outro diretório privado para iniciar uma sessão nova; não sobrescreva o snapshot anterior. Exemplo: `python3 scripts/watchctl.py snapshot --state-dir "$HOME/Library/Application Support/cleanGalaxyWatch/R870XXU2"`, e passe o mesmo `--state-dir` aos comandos `apply` e `rollback` dessa nova sessão. O histórico antigo continua ligado ao relógio pela impressão digital estável e variante. Em um rollback antigo após atualização, confirme o nome exato do pacote para autorizar a restauração da operação registrada. O snapshot de configuração cobre apenas o estado dos pacotes e mudanças feitas pelo CLI; não é backup dos dados pessoais ou apps.
 
 ## Desenvolvimento
 

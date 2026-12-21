@@ -35,8 +35,8 @@ elif len(args) >= 5 and args[:3] == ["-s", os.environ.get("FAKE_SERIAL", "watch-
     if command[:1] == ["getprop"]:
         values = {{
             "ro.product.model": os.environ.get("FAKE_MODEL", "SM-R870"),
-            "ro.build.version.release": "13",
-            "ro.build.display.id": "R870XXU1",
+            "ro.build.version.release": os.environ.get("FAKE_ANDROID_VERSION", "13"),
+            "ro.build.display.id": os.environ.get("FAKE_BUILD", "R870XXU1"),
         }}
         print(values.get(command[1], ""))
     elif command == ["settings", "get", "secure", "android_id"]:
@@ -48,7 +48,7 @@ elif len(args) >= 5 and args[:3] == ["-s", os.environ.get("FAKE_SERIAL", "watch-
     elif len(command) == 5 and command[:4] == ["pm", "disable-user", "--user", "0"]:
         state[command[4]] = "disabled"
         Path(state_path).write_text(json.dumps(state))
-        if os.environ.get("FAKE_DISABLE_FAIL"):
+        if os.environ.get("FAKE_DISABLE_FAIL") or os.environ.get("FAKE_DISABLE_FAIL_PACKAGE") == command[4]:
             print("connection lost", file=sys.stderr)
             sys.exit(1)
         print("new state: disabled-user")
@@ -142,6 +142,25 @@ class InspectCliTest(unittest.TestCase):
         )
         self.assertEqual(applied.returncode, 0, applied.stderr)
         return state_dir, watch_state
+
+    def prepare_two_package_group(self):
+        state_dir, watch_state, catalog = self.prepare_change()
+        device_state = json.loads(watch_state.read_text(encoding="utf-8"))
+        device_state["com.example.podcast"] = "enabled"
+        device_state["com.example.audiobook"] = "enabled"
+        watch_state.write_text(json.dumps(device_state), encoding="utf-8")
+        catalog_data = json.loads(catalog.read_text(encoding="utf-8"))
+        catalog_data["candidates"].append(
+            {
+                "package": "com.example.podcast",
+                "function": "podcasts",
+                "reason": "Não uso podcasts no relógio",
+                "risk": "medium",
+                "group": "media",
+            }
+        )
+        catalog.write_text(json.dumps(catalog_data), encoding="utf-8")
+        return state_dir, watch_state, catalog
 
     def test_user_can_inventory_watch_without_writing_to_it(self):
         result = self.run_inspect()
@@ -402,6 +421,257 @@ class InspectCliTest(unittest.TestCase):
         self.assertEqual(json.loads(watch_state.read_text())["com.example.music"], "enabled")
         self.assertIn("Restaurado", rollback.stdout)
 
+    def test_approved_group_disables_every_candidate_and_records_each_change(self):
+        state_dir, watch_state, catalog = self.prepare_two_package_group()
+        self.assertEqual(self.run_cli("snapshot", "--state-dir", str(state_dir)).returncode, 0)
+
+        applied = self.run_cli(
+            "apply", "--state-dir", str(state_dir), "--catalog", str(catalog),
+            "--dispensable", "music", "--dispensable", "podcasts", "--group", "media",
+            answer="media\n",
+        )
+
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        self.assertIn("com.example.music", applied.stdout)
+        self.assertIn("com.example.podcast", applied.stdout)
+        current = json.loads(watch_state.read_text(encoding="utf-8"))
+        self.assertEqual(current["com.example.music"], "disabled")
+        self.assertEqual(current["com.example.podcast"], "disabled")
+        journal = json.loads((state_dir / "journal.json").read_text(encoding="utf-8"))
+        self.assertEqual([entry["package"] for entry in journal], ["com.example.music", "com.example.podcast"])
+        self.assertTrue(all(entry["status"] == "applied" for entry in journal))
+
+    def test_group_stops_after_partial_failure_and_keeps_the_attempt_history(self):
+        state_dir, watch_state, catalog = self.prepare_two_package_group()
+        device_state = json.loads(watch_state.read_text(encoding="utf-8"))
+        device_state["com.example.video"] = "enabled"
+        watch_state.write_text(json.dumps(device_state), encoding="utf-8")
+        catalog_data = json.loads(catalog.read_text(encoding="utf-8"))
+        catalog_data["candidates"].append(
+            {
+                "package": "com.example.video",
+                "function": "video",
+                "reason": "Não uso vídeo no relógio",
+                "risk": "low",
+                "group": "media",
+            }
+        )
+        catalog.write_text(json.dumps(catalog_data), encoding="utf-8")
+        self.assertEqual(self.run_cli("snapshot", "--state-dir", str(state_dir)).returncode, 0)
+        self.env["FAKE_DISABLE_FAIL_PACKAGE"] = "com.example.podcast"
+
+        failed = self.run_cli(
+            "apply", "--state-dir", str(state_dir), "--catalog", str(catalog),
+            "--dispensable", "music", "--dispensable", "podcasts", "--dispensable", "video", "--group", "media",
+            answer="media\n",
+        )
+
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn("Grupo interrompido", failed.stderr)
+        current = json.loads(watch_state.read_text(encoding="utf-8"))
+        self.assertEqual(current["com.example.music"], "disabled")
+        self.assertEqual(current["com.example.podcast"], "disabled")
+        self.assertEqual(current["com.example.video"], "enabled")
+        journal = json.loads((state_dir / "journal.json").read_text(encoding="utf-8"))
+        self.assertEqual([entry["status"] for entry in journal], ["applied", "unconfirmed"])
+        self.assertEqual(journal[-1]["package"], "com.example.podcast")
+        self.assertIn("connection lost", journal[-1]["error"])
+
+    def test_unconfirmed_group_failure_blocks_a_new_apply_until_rollback(self):
+        state_dir, watch_state, catalog = self.prepare_two_package_group()
+        device_state = json.loads(watch_state.read_text(encoding="utf-8"))
+        device_state["com.example.other"] = "enabled"
+        watch_state.write_text(json.dumps(device_state), encoding="utf-8")
+        catalog_data = json.loads(catalog.read_text(encoding="utf-8"))
+        catalog_data["candidates"].append(
+            {
+                "package": "com.example.other",
+                "function": "other",
+                "reason": "Não usado",
+                "risk": "low",
+                "group": "peripherals",
+            }
+        )
+        catalog.write_text(json.dumps(catalog_data), encoding="utf-8")
+        self.assertEqual(self.run_cli("snapshot", "--state-dir", str(state_dir)).returncode, 0)
+        self.env["FAKE_DISABLE_FAIL_PACKAGE"] = "com.example.podcast"
+        failed = self.run_cli(
+            "apply", "--state-dir", str(state_dir), "--catalog", str(catalog),
+            "--dispensable", "music", "--dispensable", "podcasts", "--group", "media",
+            answer="media\n",
+        )
+        self.assertNotEqual(failed.returncode, 0)
+        self.env.pop("FAKE_DISABLE_FAIL_PACKAGE")
+        before_log = self.log.read_text(encoding="utf-8")
+
+        next_group = self.run_cli(
+            "apply", "--state-dir", str(state_dir), "--catalog", str(catalog),
+            "--dispensable", "other", "--group", "peripherals", answer="peripherals\n",
+        )
+
+        self.assertNotEqual(next_group.returncode, 0)
+        self.assertIn("não confirmada", next_group.stderr)
+        self.assertEqual(json.loads(watch_state.read_text(encoding="utf-8"))["com.example.other"], "enabled")
+        new_commands = self.log.read_text(encoding="utf-8")[len(before_log):]
+        self.assertNotIn("disable-user --user 0 com.example.other", new_commands)
+
+    def test_total_rollback_restores_every_recorded_package_in_reverse_order(self):
+        state_dir, watch_state, catalog = self.prepare_two_package_group()
+        self.assertEqual(self.run_cli("snapshot", "--state-dir", str(state_dir)).returncode, 0)
+        applied = self.run_cli(
+            "apply", "--state-dir", str(state_dir), "--catalog", str(catalog),
+            "--dispensable", "music", "--dispensable", "podcasts", "--group", "media",
+            answer="media\n",
+        )
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+
+        rollback = self.run_cli(
+            "rollback", "--state-dir", str(state_dir), "--all",
+            answer="ALL\ncom.example.podcast\ncom.example.music\n",
+        )
+
+        self.assertEqual(rollback.returncode, 0, rollback.stderr)
+        current = json.loads(watch_state.read_text(encoding="utf-8"))
+        self.assertEqual(current["com.example.music"], "enabled")
+        self.assertEqual(current["com.example.podcast"], "enabled")
+        self.assertEqual(current["com.samsung.health"], "enabled")
+        journal = json.loads((state_dir / "journal.json").read_text(encoding="utf-8"))
+        self.assertTrue(all(entry["status"] == "restored" for entry in journal))
+
+    def test_apply_requests_confirmation_before_overwriting_an_external_change(self):
+        state_dir, watch_state, catalog = self.prepare_change()
+        self.assertEqual(self.run_cli("snapshot", "--state-dir", str(state_dir)).returncode, 0)
+        first_apply = self.run_cli(
+            "apply", "--state-dir", str(state_dir), "--catalog", str(catalog),
+            "--dispensable", "music", "--package", "com.example.music",
+            answer="com.example.music\n",
+        )
+        self.assertEqual(first_apply.returncode, 0, first_apply.stderr)
+        device_state = json.loads(watch_state.read_text(encoding="utf-8"))
+        device_state["com.example.music"] = "enabled"
+        watch_state.write_text(json.dumps(device_state), encoding="utf-8")
+
+        refused = self.run_cli(
+            "apply", "--state-dir", str(state_dir), "--catalog", str(catalog),
+            "--dispensable", "music", "--group", "media",
+            answer="media\nno\n",
+        )
+
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("Conflito não aprovado", refused.stderr)
+        self.assertEqual(json.loads(watch_state.read_text(encoding="utf-8"))["com.example.music"], "enabled")
+        journal = json.loads((state_dir / "journal.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(journal), 1)
+
+        approved = self.run_cli(
+            "apply", "--state-dir", str(state_dir), "--catalog", str(catalog),
+            "--dispensable", "music", "--group", "media",
+            answer="media\ncom.example.music\n",
+        )
+
+        self.assertEqual(approved.returncode, 0, approved.stderr)
+        self.assertEqual(json.loads(watch_state.read_text(encoding="utf-8"))["com.example.music"], "disabled")
+        journal = json.loads((state_dir / "journal.json").read_text(encoding="utf-8"))
+        self.assertEqual([entry["status"] for entry in journal], ["applied", "applied"])
+        self.assertTrue(journal[1]["overwrote_external_change"])
+
+        rollback = self.run_cli(
+            "rollback", "--state-dir", str(state_dir), "--all",
+            answer="ALL\ncom.example.music\n",
+        )
+
+        self.assertEqual(rollback.returncode, 0, rollback.stderr)
+        journal = json.loads((state_dir / "journal.json").read_text(encoding="utf-8"))
+        self.assertTrue(all(entry["status"] == "restored" for entry in journal))
+        self.assertEqual(json.loads(watch_state.read_text(encoding="utf-8"))["com.example.music"], "enabled")
+
+    def test_group_checks_every_external_conflict_before_writing_any_package(self):
+        state_dir, watch_state, catalog = self.prepare_two_package_group()
+        self.assertEqual(self.run_cli("snapshot", "--state-dir", str(state_dir)).returncode, 0)
+        first_apply = self.run_cli(
+            "apply", "--state-dir", str(state_dir), "--catalog", str(catalog),
+            "--dispensable", "podcasts", "--group", "media", answer="media\n",
+        )
+        self.assertEqual(first_apply.returncode, 0, first_apply.stderr)
+        device_state = json.loads(watch_state.read_text(encoding="utf-8"))
+        device_state["com.example.podcast"] = "enabled"
+        watch_state.write_text(json.dumps(device_state), encoding="utf-8")
+        catalog_data = json.loads(catalog.read_text(encoding="utf-8"))
+        catalog_data["candidates"].append(
+            {
+                "package": "com.example.audiobook",
+                "function": "music",
+                "reason": "Audiobooks não usados",
+                "risk": "low",
+                "group": "media",
+            }
+        )
+        catalog.write_text(json.dumps(catalog_data), encoding="utf-8")
+
+        refused = self.run_cli(
+            "apply", "--state-dir", str(state_dir), "--catalog", str(catalog),
+            "--dispensable", "music", "--dispensable", "podcasts", "--group", "media",
+            answer="media\nno\n",
+        )
+
+        self.assertNotEqual(refused.returncode, 0)
+        current = json.loads(watch_state.read_text(encoding="utf-8"))
+        self.assertEqual(current["com.example.audiobook"], "enabled")
+        self.assertEqual(current["com.example.podcast"], "enabled")
+
+    def test_system_update_invalidates_the_old_plan_and_allows_a_new_session(self):
+        old_state_dir, watch_state, catalog = self.prepare_change()
+        self.assertEqual(self.run_cli("snapshot", "--state-dir", str(old_state_dir)).returncode, 0)
+        self.env["FAKE_BUILD"] = "R870XXU2"
+
+        stale_apply = self.run_cli(
+            "apply", "--state-dir", str(old_state_dir), "--catalog", str(catalog),
+            "--dispensable", "music", "--group", "media", answer="media\n",
+        )
+
+        self.assertNotEqual(stale_apply.returncode, 0)
+        self.assertIn("build mudou", stale_apply.stderr)
+        self.assertEqual(json.loads(watch_state.read_text(encoding="utf-8"))["com.example.music"], "enabled")
+        self.assertEqual(json.loads((old_state_dir / "journal.json").read_text(encoding="utf-8")), [])
+
+        new_plan = self.run_cli(
+            "plan", "--catalog", str(catalog), "--dispensable", "music", "--json",
+        )
+        self.assertEqual(new_plan.returncode, 0, new_plan.stderr)
+        self.assertEqual(json.loads(new_plan.stdout)["device"]["build"], "R870XXU2")
+        new_state_dir = Path(self.temp.name) / "post-update-state"
+        new_snapshot = self.run_cli("snapshot", "--state-dir", str(new_state_dir))
+        self.assertEqual(new_snapshot.returncode, 0, new_snapshot.stderr)
+        new_apply = self.run_cli(
+            "apply", "--state-dir", str(new_state_dir), "--catalog", str(catalog),
+            "--dispensable", "music", "--group", "media", answer="media\n",
+        )
+
+        self.assertEqual(new_apply.returncode, 0, new_apply.stderr)
+        self.assertEqual(json.loads(watch_state.read_text(encoding="utf-8"))["com.example.music"], "disabled")
+
+    def test_rollback_after_system_update_requires_confirmation_for_the_recorded_change(self):
+        state_dir, watch_state = self.prepare_applied_change()
+        self.env["FAKE_BUILD"] = "R870XXU2"
+
+        refused = self.run_cli(
+            "rollback", "--state-dir", str(state_dir), "--package", "com.example.music",
+            answer="no\n",
+        )
+
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("Confirmação", refused.stderr)
+        self.assertEqual(json.loads(watch_state.read_text(encoding="utf-8"))["com.example.music"], "disabled")
+
+        approved = self.run_cli(
+            "rollback", "--state-dir", str(state_dir), "--package", "com.example.music",
+            answer="com.example.music\n",
+        )
+
+        self.assertEqual(approved.returncode, 0, approved.stderr)
+        self.assertIn("build", approved.stdout)
+        self.assertEqual(json.loads(watch_state.read_text(encoding="utf-8"))["com.example.music"], "enabled")
+
     def test_apply_without_snapshot_does_not_write_to_watch(self):
         state_dir, watch_state, catalog = self.prepare_change()
 
@@ -550,7 +820,7 @@ class InspectCliTest(unittest.TestCase):
         )
 
         self.assertNotEqual(rollback.returncode, 0)
-        self.assertIn("O relógio ou a build mudou", rollback.stderr)
+        self.assertIn("O relógio conectado não corresponde", rollback.stderr)
         self.assertEqual(json.loads(watch_state.read_text())["com.example.music"], "disabled")
 
     def test_rollback_requires_confirmation_before_enabling_package(self):

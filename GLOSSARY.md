@@ -29,6 +29,9 @@ Galaxy Watch 4 usado para validar a primeira versão da **otimização** e do **
 **Candidato à desativação**:
 Pacote do **relógio-alvo** associado a uma função marcada como dispensável pelo usuário e proposto para uma **otimização**; só passa a ser uma mudança após aprovação explícita.
 
+**Grupo de aplicação**:
+Conjunto de **candidatos à desativação** que o usuário revisa e aprova como uma etapa; uma falha interrompe a etapa e mantém no histórico o resultado de cada pacote.
+
 **Função dispensável**:
 Capacidade do **relógio-alvo** que o usuário declarou não precisar manter, distinta das **funções essenciais**.
 
