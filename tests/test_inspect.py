@@ -205,7 +205,7 @@ class InspectCliTest(unittest.TestCase):
                         "group": "media",
                         "state": "enabled",
                         "operation": "disable-user",
-                        "rollback": "enable",
+                        "reversal_after_snapshot": "enable",
                     }
                 ],
             },
@@ -242,6 +242,36 @@ class InspectCliTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("função essencial", result.stderr)
         self.assertEqual(result.stdout, "")
+
+    def test_plan_does_not_propose_vendor_package_mislabeled_as_music(self):
+        catalog = Path(self.temp.name) / "candidates.json"
+        catalog.write_text(
+            json.dumps(
+                {
+                    "candidates": [
+                        {
+                            "package": "com.samsung.health",
+                            "function": "music",
+                            "reason": "Classificação errada",
+                            "risk": "low",
+                            "group": "media",
+                        }
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        result = subprocess.run(
+            [sys.executable, str(CLI), "plan", "--catalog", str(catalog), "--dispensable", "music", "--json"],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["candidates"], [])
 
 
 if __name__ == "__main__":

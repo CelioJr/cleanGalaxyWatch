@@ -21,6 +21,12 @@ ESSENTIAL_FUNCTIONS = {
     "calls",
     "updates",
 }
+PROTECTED_PACKAGE_PREFIXES = (
+    "com.android.",
+    "com.google.",
+    "com.samsung.",
+    "com.sec.",
+)
 
 
 class InspectError(Exception):
@@ -135,7 +141,11 @@ def plan(catalog_path, dispensable):
         if name in seen:
             raise InspectError(f"Catálogo inválido: pacote duplicado {name}.")
         seen.add(name)
-        if item["function"] not in dispensable or states.get(name) != "enabled":
+        if (
+            item["function"] not in dispensable
+            or states.get(name) != "enabled"
+            or name.startswith(PROTECTED_PACKAGE_PREFIXES)
+        ):
             continue
         candidates.append(
             {
@@ -146,7 +156,7 @@ def plan(catalog_path, dispensable):
                 "group": item["group"],
                 "state": "enabled",
                 "operation": "disable-user",
-                "rollback": "enable",
+                "reversal_after_snapshot": "enable",
             }
         )
     candidates.sort(key=lambda item: (item["group"], item["package"]))
@@ -194,7 +204,8 @@ def main():
         for item in result["candidates"]:
             print(
                 f"[{item['group']}] {item['package']} · {item['state']} · "
-                f"risco {item['risk']} · {item['operation']} (rollback: {item['rollback']})"
+                f"risco {item['risk']} · {item['operation']} "
+                f"(restauração após snapshot: {item['reversal_after_snapshot']})"
             )
             print(f"  {item['reason']}")
         print("Prévia somente leitura. Nenhuma mudança foi aplicada.")

@@ -36,7 +36,7 @@ cp examples/candidates.example.json .local/candidates.json
 python3 scripts/watchctl.py plan --catalog .local/candidates.json --dispensable music
 ```
 
-Repita `--dispensable` para cada função que você não usa. O plano mostra apenas pacotes habilitados, presentes no catálogo e associados às funções selecionadas. Funções essenciais como saúde, frequência cardíaca, GPS, sincronização, notificações, chamadas e atualizações não podem ser marcadas como dispensáveis pelos seus nomes reservados. Revise cada associação do catálogo: um nome de função incorreto pode classificar mal um pacote. **O comando apenas apresenta uma prévia; nenhuma desativação está implementada nesta etapa.** Mantenha o catálogo local e a saída bruta fora do Git.
+Repita `--dispensable` para cada função que você não usa. O plano mostra apenas pacotes habilitados, presentes no catálogo e associados às funções selecionadas. Funções essenciais como saúde, frequência cardíaca, GPS, sincronização, notificações, chamadas e atualizações não podem ser marcadas como dispensáveis pelos seus nomes reservados. Pacotes dos namespaces Android, Google, Samsung e Sec ficam fora do plano até termos uma classificação validada no relógio real. Revise cada associação do catálogo: um nome de função incorreto ainda pode classificar mal outros pacotes. **O comando apenas apresenta uma prévia; nenhuma desativação está implementada nesta etapa.** Mantenha o catálogo local e a saída bruta fora do Git.
 
 ## Desenvolvimento
 
