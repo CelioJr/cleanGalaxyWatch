@@ -28,14 +28,27 @@ def create_snapshot(directory, inventory):
         "device": inventory["device"],
         "packages": {item["name"]: item["state"] for item in inventory["packages"]},
     }
+    if path.exists():
+        raise StateError(f"Snapshot de configuração já existe em {path}; não será sobrescrito.")
+    save_journal(directory, [])
+    temporary = None
     try:
-        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=directory, prefix=".snapshot-", delete=False
+        ) as file:
+            temporary = Path(file.name)
+            json.dump(data, file, ensure_ascii=False, indent=2)
+            file.write("\n")
+            file.flush()
+            os.fsync(file.fileno())
+        os.link(temporary, path)
     except FileExistsError as error:
         raise StateError(f"Snapshot de configuração já existe em {path}; não será sobrescrito.") from error
-    with os.fdopen(descriptor, "w", encoding="utf-8") as file:
-        json.dump(data, file, ensure_ascii=False, indent=2)
-        file.write("\n")
-    save_journal(directory, [])
+    except OSError as error:
+        raise StateError(f"Não foi possível salvar o snapshot de configuração: {error}") from error
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
     return path
 
 
@@ -63,12 +76,19 @@ def load_journal(directory):
 
 def save_journal(directory, entries):
     directory = Path(directory)
-    with tempfile.NamedTemporaryFile(
-        mode="w", encoding="utf-8", dir=directory, prefix=".journal-", delete=False
-    ) as file:
-        temporary = Path(file.name)
-        json.dump(entries, file, ensure_ascii=False, indent=2)
-        file.write("\n")
-        file.flush()
-        os.fsync(file.fileno())
-    os.replace(temporary, directory / "journal.json")
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=directory, prefix=".journal-", delete=False
+        ) as file:
+            temporary = Path(file.name)
+            json.dump(entries, file, ensure_ascii=False, indent=2)
+            file.write("\n")
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temporary, directory / "journal.json")
+    except OSError as error:
+        raise StateError(f"Não foi possível salvar o histórico: {error}") from error
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)

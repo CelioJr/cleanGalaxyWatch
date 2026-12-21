@@ -22,7 +22,7 @@ Para obter o resultado em JSON local:
 python3 scripts/watchctl.py inspect --json
 ```
 
-O comando exige exatamente um dispositivo ADB conectado e confirma que o modelo pertence à família Galaxy Watch 4 antes de ler a lista de pacotes. Ele mostra o modelo, a versão Android, a identificação da build e os pacotes habilitados ou desabilitados para o usuário principal. Nenhum pacote é alterado.
+O comando exige exatamente um dispositivo ADB conectado e confirma que o modelo pertence à família Galaxy Watch 4 antes de ler a lista de pacotes. Ele mostra o modelo, a versão Android, a identificação da build, uma impressão digital do Android ID e os pacotes habilitados ou desabilitados para o usuário principal. Nenhum pacote é alterado.
 
 O inventário pode conter o identificador de conexão do relógio. Não envie a saída bruta ao repositório público. Se o modelo, a versão ou a conexão não forem reconhecidos, pare antes de planejar qualquer otimização.
 
@@ -60,7 +60,7 @@ Para restaurar a mudança registrada:
 python3 scripts/watchctl.py rollback --package com.example.music
 ```
 
-Se a conexão ADB cair durante a aplicação, reconecte o relógio antes do rollback. O histórico preserva mudanças não confirmadas para esse caso. O snapshot de configuração cobre apenas o estado dos pacotes e mudanças feitas pelo CLI; não é backup dos dados pessoais ou apps.
+Se o pacote ainda estiver desativado, o CLI pede que você digite o nome exato novamente antes de reativá-lo. Isso permite revisar uma mudança feita manualmente desde a aplicação. Se a conexão ADB cair, reconecte o relógio antes do rollback; o endereço Wi-Fi pode mudar, mas a identidade estável do dispositivo continua vinculada ao snapshot. O histórico preserva tentativas de aplicação ou restauração não confirmadas. O snapshot de configuração cobre apenas o estado dos pacotes e mudanças feitas pelo CLI; não é backup dos dados pessoais ou apps.
 
 ## Desenvolvimento
 

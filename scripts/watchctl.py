@@ -2,6 +2,7 @@
 """Inspect and cautiously change one Galaxy Watch package through ADB."""
 
 import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -97,6 +98,10 @@ def inspect():
         raise InspectError(f"Modelo incompatível: {model}. Esta versão atende ao Galaxy Watch 4.")
     android_version = property_value(serial, "ro.build.version.release")
     build = property_value(serial, "ro.build.display.id")
+    android_id = adb("-s", serial, "shell", "settings", "get", "secure", "android_id")
+    if not re.fullmatch(r"[0-9a-fA-F]{1,16}", android_id):
+        raise InspectError("O relógio não informou um identificador estável; nenhuma mudança é permitida.")
+    fingerprint = hashlib.sha256(android_id.casefold().encode("ascii")).hexdigest()
     enabled = packages(serial, "-e")
     disabled = packages(serial, "-d")
     overlap = enabled & disabled
@@ -108,6 +113,7 @@ def inspect():
             "model": model,
             "android_version": android_version,
             "build": build,
+            "device_fingerprint": fingerprint,
         },
         "packages": [
             {"name": name, "state": "enabled" if name in enabled else "disabled"}
@@ -170,7 +176,8 @@ def plan(catalog_path, dispensable):
 
 
 def require_same_device(expected, actual):
-    if expected != actual:
+    identity_fields = ("device_fingerprint", "model", "android_version", "build")
+    if any(expected.get(field) != actual.get(field) for field in identity_fields):
         raise InspectError("O relógio ou a build mudou desde o snapshot. Faça um novo inventário.")
 
 
@@ -233,9 +240,30 @@ def rollback_one(args):
         raise InspectError("O snapshot não permite restaurar este pacote com segurança.")
     states = {item["name"]: item["state"] for item in inventory["packages"]}
     if states.get(args.package) == "disabled":
-        adb("-s", inventory["device"]["serial"], "shell", "pm", "enable", "--user", "0", args.package)
-        if args.package not in packages(inventory["device"]["serial"], "-e"):
-            raise InspectError("ADB não confirmou a restauração do pacote.")
+        print(f"Restauração: {args.package} está desativado; o snapshot registra enabled.")
+        print("Se você o desativou manualmente após a aplicação, confirme antes de sobrescrever essa mudança.")
+        try:
+            confirmation = input(f"Digite {args.package} para restaurar: ")
+        except EOFError as error:
+            raise InspectError("Confirmação ausente; nenhuma restauração foi aplicada.") from error
+        if confirmation != args.package:
+            raise InspectError("Confirmação não corresponde ao pacote; nenhuma restauração foi aplicada.")
+        entry["status"] = "rollback_pending"
+        entry["rollback_started_at"] = watch_state.now()
+        watch_state.save_journal(args.state_dir, journal)
+        try:
+            adb("-s", inventory["device"]["serial"], "shell", "pm", "enable", "--user", "0", args.package)
+            if args.package not in packages(inventory["device"]["serial"], "-e"):
+                raise InspectError("ADB não confirmou a restauração do pacote.")
+        except InspectError as error:
+            entry["status"] = "rollback_unconfirmed"
+            entry["rollback_error"] = str(error)
+            watch_state.save_journal(args.state_dir, journal)
+            raise InspectError(f"Restauração não confirmada: {error}. Reconecte e tente rollback novamente.") from error
+        entry.pop("rollback_error", None)
+        entry["rollback_result"] = "enabled"
+    elif states.get(args.package) == "enabled":
+        entry["rollback_result"] = "já habilitado; nenhuma escrita"
     elif states.get(args.package) != "enabled":
         raise InspectError("Pacote não encontrado no relógio; restauração interrompida.")
     entry["status"] = "restored"

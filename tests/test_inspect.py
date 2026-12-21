@@ -24,7 +24,7 @@ with open(os.environ["FAKE_ADB_LOG"], "a", encoding="utf-8") as log:
 
 if args == ["devices", "-l"]:
     print(os.environ["FAKE_DEVICES"])
-elif len(args) >= 5 and args[:3] == ["-s", "watch-1", "shell"]:
+elif len(args) >= 5 and args[:3] == ["-s", os.environ.get("FAKE_SERIAL", "watch-1"), "shell"]:
     command = args[3:]
     state_path = os.environ.get("FAKE_STATE_PATH")
     state = json.loads(Path(state_path).read_text()) if state_path else {{
@@ -39,6 +39,8 @@ elif len(args) >= 5 and args[:3] == ["-s", "watch-1", "shell"]:
             "ro.build.display.id": "R870XXU1",
         }}
         print(values.get(command[1], ""))
+    elif command == ["settings", "get", "secure", "android_id"]:
+        print(os.environ.get("FAKE_ANDROID_ID", "0123456789abcdef"))
     elif command == ["pm", "list", "packages", "--user", "0", "-e"]:
         print("\\n".join("package:" + name for name, value in state.items() if value == "enabled"))
     elif command == ["pm", "list", "packages", "--user", "0", "-d"]:
@@ -53,6 +55,9 @@ elif len(args) >= 5 and args[:3] == ["-s", "watch-1", "shell"]:
     elif len(command) == 5 and command[:4] == ["pm", "enable", "--user", "0"]:
         state[command[4]] = "enabled"
         Path(state_path).write_text(json.dumps(state))
+        if os.environ.get("FAKE_ENABLE_FAIL"):
+            print("connection lost", file=sys.stderr)
+            sys.exit(1)
         print("new state: enabled")
     else:
         sys.exit(2)
@@ -116,6 +121,28 @@ class InspectCliTest(unittest.TestCase):
         )
         return state_dir, watch_state, catalog
 
+    def run_cli(self, *arguments, answer=None):
+        return subprocess.run(
+            [sys.executable, str(CLI), *arguments],
+            env=self.env,
+            input=answer,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def prepare_applied_change(self):
+        state_dir, watch_state, catalog = self.prepare_change()
+        snapshot = self.run_cli("snapshot", "--state-dir", str(state_dir))
+        self.assertEqual(snapshot.returncode, 0, snapshot.stderr)
+        applied = self.run_cli(
+            "apply", "--state-dir", str(state_dir), "--catalog", str(catalog),
+            "--dispensable", "music", "--package", "com.example.music",
+            answer="com.example.music\n",
+        )
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        return state_dir, watch_state
+
     def test_user_can_inventory_watch_without_writing_to_it(self):
         result = self.run_inspect()
 
@@ -128,6 +155,7 @@ class InspectCliTest(unittest.TestCase):
                     "model": "SM-R870",
                     "android_version": "13",
                     "build": "R870XXU1",
+                    "device_fingerprint": "9f9f5111f7b27a781f1f1ddde5ebc2dd2b796bfc7365c9c28b548e564176929f",
                 },
                 "packages": [
                     {"name": "com.example.music", "state": "enabled"},
@@ -143,6 +171,7 @@ class InspectCliTest(unittest.TestCase):
                 "-s watch-1 shell getprop ro.product.model",
                 "-s watch-1 shell getprop ro.build.version.release",
                 "-s watch-1 shell getprop ro.build.display.id",
+                "-s watch-1 shell settings get secure android_id",
                 "-s watch-1 shell pm list packages --user 0 -e",
                 "-s watch-1 shell pm list packages --user 0 -d",
             ],
@@ -242,6 +271,7 @@ class InspectCliTest(unittest.TestCase):
                     "model": "SM-R870",
                     "android_version": "13",
                     "build": "R870XXU1",
+                    "device_fingerprint": "9f9f5111f7b27a781f1f1ddde5ebc2dd2b796bfc7365c9c28b548e564176929f",
                 },
                 "dispensable_functions": ["music"],
                 "candidates": [
@@ -363,6 +393,7 @@ class InspectCliTest(unittest.TestCase):
         rollback = subprocess.run(
             [sys.executable, str(CLI), "rollback", "--state-dir", str(state_dir), "--package", "com.example.music"],
             env=self.env,
+            input="com.example.music\n",
             capture_output=True,
             text=True,
             check=False,
@@ -416,6 +447,7 @@ class InspectCliTest(unittest.TestCase):
         rollback = subprocess.run(
             [sys.executable, str(CLI), "rollback", "--state-dir", str(state_dir), "--package", "com.example.music"],
             env=self.env,
+            input="com.example.music\n",
             capture_output=True,
             text=True,
             check=False,
@@ -447,6 +479,112 @@ class InspectCliTest(unittest.TestCase):
         self.assertIn("Aprovação não corresponde", apply.stderr)
         self.assertEqual(json.loads(watch_state.read_text())["com.example.music"], "enabled")
         self.assertNotIn("disable-user --user", self.log.read_text(encoding="utf-8"))
+
+    def test_failed_snapshot_can_be_retried_after_storage_is_repaired(self):
+        state_dir, _, _ = self.prepare_change()
+        state_dir.mkdir()
+        (state_dir / "journal.json").mkdir()
+
+        failed = subprocess.run(
+            [sys.executable, str(CLI), "snapshot", "--state-dir", str(state_dir)],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(failed.returncode, 0)
+        (state_dir / "journal.json").rmdir()
+
+        retried = subprocess.run(
+            [sys.executable, str(CLI), "snapshot", "--state-dir", str(state_dir)],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        self.assertEqual(retried.returncode, 0, retried.stderr)
+        self.assertTrue((state_dir / "snapshot.json").exists())
+
+    def test_rollback_accepts_same_watch_after_wifi_address_changes(self):
+        state_dir, watch_state, catalog = self.prepare_change()
+        snapshot = subprocess.run(
+            [sys.executable, str(CLI), "snapshot", "--state-dir", str(state_dir)],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(snapshot.returncode, 0, snapshot.stderr)
+        apply = subprocess.run(
+            [sys.executable, str(CLI), "apply", "--state-dir", str(state_dir), "--catalog", str(catalog), "--dispensable", "music", "--package", "com.example.music"],
+            env=self.env,
+            input="com.example.music\n",
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(apply.returncode, 0, apply.stderr)
+        self.env["FAKE_SERIAL"] = "watch-2"
+        self.env["FAKE_DEVICES"] = "List of devices attached\nwatch-2 device product:watch model:SM-R870"
+
+        rollback = subprocess.run(
+            [sys.executable, str(CLI), "rollback", "--state-dir", str(state_dir), "--package", "com.example.music"],
+            env=self.env,
+            input="com.example.music\n",
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        self.assertEqual(rollback.returncode, 0, rollback.stderr)
+        self.assertEqual(json.loads(watch_state.read_text())["com.example.music"], "enabled")
+
+    def test_rollback_rejects_a_different_watch_with_same_model_and_build(self):
+        state_dir, watch_state = self.prepare_applied_change()
+        self.env["FAKE_ANDROID_ID"] = "fedcba9876543210"
+
+        rollback = self.run_cli(
+            "rollback", "--state-dir", str(state_dir), "--package", "com.example.music",
+            answer="com.example.music\n",
+        )
+
+        self.assertNotEqual(rollback.returncode, 0)
+        self.assertIn("O relógio ou a build mudou", rollback.stderr)
+        self.assertEqual(json.loads(watch_state.read_text())["com.example.music"], "disabled")
+
+    def test_rollback_requires_confirmation_before_enabling_package(self):
+        state_dir, watch_state = self.prepare_applied_change()
+
+        refused = self.run_cli(
+            "rollback", "--state-dir", str(state_dir), "--package", "com.example.music",
+            answer="no\n",
+        )
+
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("Confirmação", refused.stderr)
+        self.assertEqual(json.loads(watch_state.read_text())["com.example.music"], "disabled")
+
+    def test_failed_rollback_is_recorded_and_can_be_retried(self):
+        state_dir, watch_state = self.prepare_applied_change()
+        self.env["FAKE_ENABLE_FAIL"] = "1"
+
+        failed = self.run_cli(
+            "rollback", "--state-dir", str(state_dir), "--package", "com.example.music",
+            answer="com.example.music\n",
+        )
+
+        self.assertNotEqual(failed.returncode, 0)
+        journal = json.loads((state_dir / "journal.json").read_text(encoding="utf-8"))
+        self.assertEqual(journal[-1]["status"], "rollback_unconfirmed")
+        self.assertIn("connection lost", journal[-1]["rollback_error"])
+        self.env.pop("FAKE_ENABLE_FAIL")
+
+        retried = self.run_cli(
+            "rollback", "--state-dir", str(state_dir), "--package", "com.example.music"
+        )
+        self.assertEqual(retried.returncode, 0, retried.stderr)
+        self.assertEqual(json.loads(watch_state.read_text())["com.example.music"], "enabled")
 
 
 if __name__ == "__main__":
