@@ -128,6 +128,121 @@ class InspectCliTest(unittest.TestCase):
         self.assertIn("Modelo incompatível", result.stderr)
         self.assertNotIn("pm list packages", self.log.read_text(encoding="utf-8"))
 
+    def test_plan_only_proposes_enabled_packages_for_selected_functions(self):
+        catalog = Path(self.temp.name) / "candidates.json"
+        catalog.write_text(
+            json.dumps(
+                {
+                    "candidates": [
+                        {
+                            "package": "com.example.music",
+                            "function": "music",
+                            "reason": "App de música não utilizado",
+                            "risk": "low",
+                            "group": "media",
+                        },
+                        {
+                            "package": "com.samsung.health",
+                            "function": "health",
+                            "reason": "Serviço essencial",
+                            "risk": "high",
+                            "group": "core",
+                        },
+                        {
+                            "package": "com.example.unused",
+                            "function": "music",
+                            "reason": "Já desativado",
+                            "risk": "low",
+                            "group": "media",
+                        },
+                        {
+                            "package": "com.example.absent",
+                            "function": "music",
+                            "reason": "Não instalado",
+                            "risk": "low",
+                            "group": "media",
+                        },
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(CLI),
+                "plan",
+                "--catalog",
+                str(catalog),
+                "--dispensable",
+                "music",
+                "--json",
+            ],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            json.loads(result.stdout),
+            {
+                "device": {
+                    "serial": "watch-1",
+                    "model": "SM-R870",
+                    "android_version": "13",
+                    "build": "R870XXU1",
+                },
+                "dispensable_functions": ["music"],
+                "candidates": [
+                    {
+                        "package": "com.example.music",
+                        "function": "music",
+                        "reason": "App de música não utilizado",
+                        "risk": "low",
+                        "group": "media",
+                        "state": "enabled",
+                        "operation": "disable-user",
+                        "rollback": "enable",
+                    }
+                ],
+            },
+        )
+        self.assertNotIn("disable-user", self.log.read_text(encoding="utf-8"))
+
+    def test_plan_refuses_to_mark_an_essential_function_as_dispensable(self):
+        catalog = Path(self.temp.name) / "candidates.json"
+        catalog.write_text(
+            json.dumps(
+                {
+                    "candidates": [
+                        {
+                            "package": "com.samsung.health",
+                            "function": "health",
+                            "reason": "Serviço de treino",
+                            "risk": "high",
+                            "group": "core",
+                        }
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        result = subprocess.run(
+            [sys.executable, str(CLI), "plan", "--catalog", str(catalog), "--dispensable", "health"],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("função essencial", result.stderr)
+        self.assertEqual(result.stdout, "")
+
 
 if __name__ == "__main__":
     unittest.main()

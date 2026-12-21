@@ -26,6 +26,18 @@ O comando exige exatamente um dispositivo ADB conectado e confirma que o modelo 
 
 O inventário pode conter o identificador de conexão do relógio. Não envie a saída bruta ao repositório público. Se o modelo, a versão ou a conexão não forem reconhecidos, pare antes de planejar qualquer otimização.
 
+## Prévia de candidatos
+
+Depois de revisar o inventário, copie o [catálogo de exemplo](examples/candidates.example.json) para `.local/candidates.json` e substitua o pacote fictício por pacotes reais que você tenha associado a uma função dispensável. O catálogo local deve conter, para cada candidato, `package`, `function`, `reason`, `risk` (`low`, `medium` ou `high`) e `group`. Ele não é uma lista validada para o Galaxy Watch 4.
+
+```sh
+mkdir -p .local
+cp examples/candidates.example.json .local/candidates.json
+python3 scripts/watchctl.py plan --catalog .local/candidates.json --dispensable music
+```
+
+Repita `--dispensable` para cada função que você não usa. O plano mostra apenas pacotes habilitados, presentes no catálogo e associados às funções selecionadas. Funções essenciais como saúde, frequência cardíaca, GPS, sincronização, notificações, chamadas e atualizações não podem ser marcadas como dispensáveis pelos seus nomes reservados. Revise cada associação do catálogo: um nome de função incorreto pode classificar mal um pacote. **O comando apenas apresenta uma prévia; nenhuma desativação está implementada nesta etapa.** Mantenha o catálogo local e a saída bruta fora do Git.
+
 ## Desenvolvimento
 
 ```sh

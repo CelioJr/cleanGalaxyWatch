@@ -1,0 +1,11 @@
+{
+  "candidates": [
+    {
+      "package": "com.example.music",
+      "function": "music",
+      "reason": "Exemplo: aplicativo de música que o dono do relógio não usa",
+      "risk": "low",
+      "group": "media"
+    }
+  ]
+}

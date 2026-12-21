@@ -6,10 +6,21 @@ import json
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 
 WATCH4_MODELS = re.compile(r"SM-R(?:860|865|870|875|880|885|890|895)[A-Z]?")
 PACKAGE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+")
+ESSENTIAL_FUNCTIONS = {
+    "health",
+    "samsung-health",
+    "heart-rate",
+    "gps",
+    "sync",
+    "notifications",
+    "calls",
+    "updates",
+}
 
 
 class InspectError(Exception):
@@ -97,28 +108,96 @@ def inspect():
     }
 
 
+def plan(catalog_path, dispensable):
+    protected = {name for name in dispensable if name.casefold() in ESSENTIAL_FUNCTIONS}
+    if protected:
+        raise InspectError(f"Não é possível marcar função essencial como dispensável: {', '.join(sorted(protected))}")
+    inventory = inspect()
+    try:
+        catalog = json.loads(Path(catalog_path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise InspectError(f"Catálogo inválido ou inacessível: {error}") from error
+    if not isinstance(catalog, dict) or not isinstance(catalog.get("candidates"), list):
+        raise InspectError("Catálogo inválido: esperado objeto com lista 'candidates'.")
+
+    states = {item["name"]: item["state"] for item in inventory["packages"]}
+    candidates = []
+    seen = set()
+    for item in catalog["candidates"]:
+        if not isinstance(item, dict) or any(
+            not isinstance(item.get(key), str) or not item[key].strip()
+            for key in ("package", "function", "reason", "risk", "group")
+        ):
+            raise InspectError("Catálogo inválido: candidato incompleto.")
+        name = item["package"]
+        if not PACKAGE_NAME.fullmatch(name) or item["risk"] not in {"low", "medium", "high"}:
+            raise InspectError(f"Catálogo inválido: pacote ou risco desconhecido em {name}.")
+        if name in seen:
+            raise InspectError(f"Catálogo inválido: pacote duplicado {name}.")
+        seen.add(name)
+        if item["function"] not in dispensable or states.get(name) != "enabled":
+            continue
+        candidates.append(
+            {
+                "package": name,
+                "function": item["function"],
+                "reason": item["reason"],
+                "risk": item["risk"],
+                "group": item["group"],
+                "state": "enabled",
+                "operation": "disable-user",
+                "rollback": "enable",
+            }
+        )
+    candidates.sort(key=lambda item: (item["group"], item["package"]))
+    return {
+        "device": inventory["device"],
+        "dispensable_functions": sorted(dispensable),
+        "candidates": candidates,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description="Inventário seguro do Galaxy Watch 4")
     commands = parser.add_subparsers(dest="command", required=True)
     inspect_parser = commands.add_parser("inspect", help="Ler identidade e pacotes sem alterar o relógio")
     inspect_parser.add_argument("--json", action="store_true", help="Emitir JSON para uso local")
+    plan_parser = commands.add_parser("plan", help="Mostrar candidatos sem alterar o relógio")
+    plan_parser.add_argument("--catalog", required=True, help="Catálogo local revisado em JSON")
+    plan_parser.add_argument(
+        "--dispensable", action="append", required=True, help="Função que você não usa; repetível"
+    )
+    plan_parser.add_argument("--json", action="store_true", help="Emitir JSON para uso local")
     args = parser.parse_args()
 
     try:
-        inventory = inspect()
+        result = inspect() if args.command == "inspect" else plan(args.catalog, set(args.dispensable))
     except InspectError as error:
         print(f"Erro: {error}", file=sys.stderr)
         return 1
 
     if args.json:
-        print(json.dumps(inventory, ensure_ascii=False, indent=2))
-    else:
-        device = inventory["device"]
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    elif args.command == "inspect":
+        device = result["device"]
         print(f"Galaxy Watch 4: {device['model']} ({device['serial']})")
         print(f"Android {device['android_version']} · build {device['build']}")
-        print(f"Pacotes: {len(inventory['packages'])}")
-        for package in inventory["packages"]:
+        print(f"Pacotes: {len(result['packages'])}")
+        for package in result["packages"]:
             print(f"  {package['state']:8} {package['name']}")
+    else:
+        device = result["device"]
+        print(f"Plano para {device['model']} ({device['serial']}) · build {device['build']}")
+        print(f"Funções dispensáveis: {', '.join(result['dispensable_functions'])}")
+        if not result["candidates"]:
+            print("Nenhum candidato habilitado encontrado no catálogo.")
+        for item in result["candidates"]:
+            print(
+                f"[{item['group']}] {item['package']} · {item['state']} · "
+                f"risco {item['risk']} · {item['operation']} (rollback: {item['rollback']})"
+            )
+            print(f"  {item['reason']}")
+        print("Prévia somente leitura. Nenhuma mudança foi aplicada.")
     return 0
 
 
