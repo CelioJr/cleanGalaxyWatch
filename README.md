@@ -36,7 +36,22 @@ cp examples/candidates.example.json .local/candidates.json
 python3 scripts/watchctl.py plan --catalog .local/candidates.json --dispensable music
 ```
 
-Repeat `--dispensable` for each function you do not use. The plan shows only enabled packages present in the catalog and associated with the selected functions. Essential functions such as health, heart rate, GPS, sync, notifications, calls, and updates cannot be marked dispensable by their reserved names. Packages in the Android, Google, Samsung, and Sec namespaces are excluded from candidate plans. Review each catalog association: an incorrect function name can still misclassify other packages. Keep the local catalog and raw output out of Git.
+Repeat `--dispensable` for each function you do not use. The plan shows only enabled packages present in the catalog and associated with the selected functions. Essential functions such as health, heart rate, GPS, sync, notifications, calls, and updates cannot be marked dispensable by their reserved names. Packages in the Android, Google, Samsung, and Sec namespaces are excluded from candidate plans except for the four exact owner-reviewed packages in the SM-R860 catalog below. Review each catalog association: an incorrect function name can still misclassify other packages. Keep personal local catalogs and raw output out of Git.
+
+### Reviewed candidates for one SM-R860 build
+
+[`examples/candidates.sm-r860-reviewed.json`](examples/candidates.sm-r860-reviewed.json) records four owner-reviewed candidate associations from the owner's read-only inventory for Galaxy Watch 4 model `SM-R860`, build `BP2A.250325.020.R860XXS2JZG3`. It is a maintained candidate catalog, not a raw inventory, a validated profile, or proof of battery improvement. Samsung Internet was absent from the reviewed inventory and is not listed. Package references include the archived [Galaxy Watch 4 removal script](https://github.com/doubleangels/galaxywatch4/blob/main/remove_bloat.sh) and the [DroidWin system-app guide](https://droidwin.com/how-to-disable-enable-system-apps-in-galaxy-watch-4/); these sources identify packages but do not establish safety or battery gains. [Google Play currently lists `com.google.android.wearable.assistant` as Google Gemini on Wear OS](https://play.google.com/store/apps/details?id=com.google.android.wearable.assistant), so confirm Gemini is also unused before considering that candidate. Google's [Wear OS Gemini announcement](https://blog.google/products-and-platforms/platforms/wear-os/gemini-wear-os-watches/) describes the voice assistant rollout.
+
+First verify the live `inspect` output matches the catalog's model and build, then record two baseline reference workouts. Preview the catalog and review every reason and high-risk label:
+
+```sh
+python3 scripts/watchctl.py measure record --phase before
+python3 scripts/watchctl.py measure record --phase before
+python3 scripts/watchctl.py plan --catalog examples/candidates.sm-r860-reviewed.json \
+  --dispensable bixby --dispensable google-assistant --dispensable payments
+```
+
+The CLI permits only these four exact packages through the Google/Samsung namespace filter; other packages in protected namespaces remain excluded. Each candidate still requires its function to be explicitly selected. If the live plan is correct, create a configuration snapshot and apply only one group at a time, reviewing the plan and checking essential functions after every group. The group order is `01-bixby-wakeup`, `02-bixby-agent`, `03-google-assistant`, then `04-samsung-pay`. `apply` still requires the exact group confirmation. Record two after measurements and compare them with `measure compare`; no battery gain is guaranteed.
 
 ## Snapshot, application, and rollback
 

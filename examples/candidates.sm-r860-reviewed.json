@@ -1,0 +1,61 @@
+{
+  "target": {
+    "model": "SM-R860",
+    "build": "BP2A.250325.020.R860XXS2JZG3"
+  },
+  "review_status": "Reviewed candidate associations only. This is not a validated profile or evidence of battery gain.",
+  "review_notes": [
+    "The owner confirmed that voice assistants, Bixby, Google Assistant, and watch payments are unused.",
+    "The owner-provided read-only inventory listed these four candidate packages as active.",
+    "Google Play currently identifies com.google.android.wearable.assistant as Google Gemini on Wear OS; confirm the owner also does not use Gemini before considering that candidate.",
+    "Samsung Internet was absent from the reviewed inventory and is not included."
+  ],
+  "sources": [
+    {
+      "title": "Galaxy Watch 4 package removal script (archived; package-name reference only)",
+      "url": "https://github.com/doubleangels/galaxywatch4/blob/main/remove_bloat.sh"
+    },
+    {
+      "title": "DroidWin Galaxy Watch 4 system-app guide (May 2022; package-name and reversible-command reference)",
+      "url": "https://droidwin.com/how-to-disable-enable-system-apps-in-galaxy-watch-4/"
+    },
+    {
+      "title": "Google Play: Google Gemini on Wear OS package listing",
+      "url": "https://play.google.com/store/apps/details?id=com.google.android.wearable.assistant"
+    },
+    {
+      "title": "Google: Gemini on Wear OS watches",
+      "url": "https://blog.google/products-and-platforms/platforms/wear-os/gemini-wear-os-watches/"
+    }
+  ],
+  "candidates": [
+    {
+      "package": "com.samsung.android.bixby.wakeup",
+      "function": "bixby",
+      "reason": "The owner does not use Bixby. Galaxy Watch 4 package references identify this as Bixby voice wake-up; disabling it may affect voice wake behavior. No battery gain is guaranteed.",
+      "risk": "high",
+      "group": "01-bixby-wakeup"
+    },
+    {
+      "package": "com.samsung.android.bixby.agent",
+      "function": "bixby",
+      "reason": "The owner does not use Bixby. Galaxy Watch 4 package references identify this as the Bixby app; disabling it may affect assistant controls or integrations beyond voice launch. No battery gain is guaranteed.",
+      "risk": "high",
+      "group": "02-bixby-agent"
+    },
+    {
+      "package": "com.google.android.wearable.assistant",
+      "function": "google-assistant",
+      "reason": "The owner does not use voice assistants. Google Play now lists this package as Google Gemini on Wear OS, so confirm Gemini is also unused; disabling it may remove watch assistant features. No battery gain is guaranteed.",
+      "risk": "high",
+      "group": "03-google-assistant"
+    },
+    {
+      "package": "com.samsung.android.samsungpay.gear",
+      "function": "payments",
+      "reason": "The owner does not use watch payments. Galaxy Watch 4 package references identify this as Samsung Pay; disabling it may affect payment setup, button shortcuts, or related integrations. No battery gain is guaranteed.",
+      "risk": "high",
+      "group": "04-samsung-pay"
+    }
+  ]
+}

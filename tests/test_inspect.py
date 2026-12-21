@@ -440,6 +440,104 @@ class InspectCliTest(unittest.TestCase):
         self.assertEqual(json.loads(watch_state.read_text(encoding="utf-8"))["android"], "enabled")
         self.assertNotIn("disable-user --user 0 android", self.log.read_text(encoding="utf-8"))
 
+    def test_reviewed_sm_r860_catalog_previews_only_its_four_exact_packages(self):
+        catalog = ROOT / "examples" / "candidates.sm-r860-reviewed.json"
+        watch_state = Path(self.temp.name) / "reviewed-watch-state.json"
+        expected_packages = {
+            "com.samsung.android.bixby.agent",
+            "com.samsung.android.bixby.wakeup",
+            "com.google.android.wearable.assistant",
+            "com.samsung.android.samsungpay.gear",
+        }
+        watch_state.write_text(
+            json.dumps({package: "enabled" for package in expected_packages} | {
+                "com.samsung.android.systemui": "enabled",
+                "com.google.android.gms": "enabled",
+                "android": "enabled",
+            }),
+            encoding="utf-8",
+        )
+        self.env["FAKE_STATE_PATH"] = str(watch_state)
+        self.env["FAKE_MODEL"] = "SM-R860"
+        self.env["FAKE_BUILD"] = "BP2A.250325.020.R860XXS2JZG3"
+
+        result = self.run_cli(
+            "plan", "--catalog", str(catalog), "--dispensable", "bixby",
+            "--dispensable", "google-assistant", "--dispensable", "payments", "--json",
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        candidates = json.loads(result.stdout)["candidates"]
+        self.assertEqual({item["package"] for item in candidates}, expected_packages)
+        self.assertTrue(all(item["risk"] == "high" for item in candidates))
+        self.assertEqual(
+            [item["group"] for item in candidates],
+            ["01-bixby-wakeup", "02-bixby-agent", "03-google-assistant", "04-samsung-pay"],
+        )
+        self.assertNotIn("com.samsung.android.systemui", {item["package"] for item in candidates})
+        self.assertNotIn("com.google.android.gms", {item["package"] for item in candidates})
+        self.assertNotIn("disable-user", self.log.read_text(encoding="utf-8"))
+
+        bixby_only = self.run_cli(
+            "plan", "--catalog", str(catalog), "--dispensable", "bixby", "--json",
+        )
+        self.assertEqual(bixby_only.returncode, 0, bixby_only.stderr)
+        self.assertEqual(
+            {item["package"] for item in json.loads(bixby_only.stdout)["candidates"]},
+            {"com.samsung.android.bixby.agent", "com.samsung.android.bixby.wakeup"},
+        )
+
+    def test_reviewed_catalog_rejects_a_different_model_or_build(self):
+        catalog = ROOT / "examples" / "candidates.sm-r860-reviewed.json"
+        self.env["FAKE_MODEL"] = "SM-R860"
+        self.env["FAKE_BUILD"] = "R860XXS2JZG2"
+
+        result = self.run_cli(
+            "plan", "--catalog", str(catalog), "--dispensable", "bixby", "--json",
+        )
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Catalog is scoped to SM-R860 build BP2A.250325.020.R860XXS2JZG3", result.stderr)
+        self.env["FAKE_BUILD"] = "BP2A.250325.020.R860XXS2JZG3"
+        self.env["FAKE_MODEL"] = "SM-R870"
+        model_mismatch = self.run_cli(
+            "plan", "--catalog", str(catalog), "--dispensable", "bixby", "--json",
+        )
+        self.assertNotEqual(model_mismatch.returncode, 0)
+        self.assertIn("Catalog is scoped to SM-R860", model_mismatch.stderr)
+
+    def test_exact_system_candidate_remains_protected_without_reviewed_target_scope(self):
+        catalog = Path(self.temp.name) / "unscoped-system-candidate.json"
+        catalog.write_text(
+            json.dumps(
+                {
+                    "candidates": [
+                        {
+                            "package": "com.samsung.android.bixby.agent",
+                            "function": "bixby",
+                            "reason": "Owner-reviewed voice assistant candidate",
+                            "risk": "high",
+                            "group": "bixby",
+                        }
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        state = Path(self.temp.name) / "unscoped-watch-state.json"
+        state.write_text(
+            json.dumps({"com.samsung.android.bixby.agent": "enabled"}),
+            encoding="utf-8",
+        )
+        self.env["FAKE_STATE_PATH"] = str(state)
+
+        result = self.run_cli(
+            "plan", "--catalog", str(catalog), "--dispensable", "bixby", "--json",
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["candidates"], [])
+
     def test_reference_workout_measurements_are_compared_and_saved_privately(self):
         state_dir, _, _ = self.prepare_change()
         records = [

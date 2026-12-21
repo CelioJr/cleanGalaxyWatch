@@ -33,6 +33,16 @@ PROTECTED_PACKAGE_PREFIXES = (
     "com.sec.",
 )
 PROTECTED_PACKAGE_NAMES = {"android"}
+# These exact, owner-reviewed voice/payment packages may be previewed when explicitly selected.
+# All other packages in protected namespaces remain excluded from candidate plans.
+REVIEWED_SYSTEM_CANDIDATE_PACKAGES = {
+    "com.samsung.android.bixby.agent",
+    "com.samsung.android.bixby.wakeup",
+    "com.google.android.wearable.assistant",
+    "com.samsung.android.samsungpay.gear",
+}
+REVIEWED_CATALOG_MODEL = "SM-R860"
+REVIEWED_CATALOG_BUILD = "BP2A.250325.020.R860XXS2JZG3"
 
 
 class InspectError(Exception):
@@ -136,6 +146,19 @@ def plan(catalog_path, dispensable):
         raise InspectError(f"Catalog is invalid or inaccessible: {error}") from error
     if not isinstance(catalog, dict) or not isinstance(catalog.get("candidates"), list):
         raise InspectError("Invalid catalog: expected an object with a 'candidates' list.")
+    target = catalog.get("target")
+    if target is not None:
+        if (
+            not isinstance(target, dict)
+            or not isinstance(target.get("model"), str)
+            or not isinstance(target.get("build"), str)
+        ):
+            raise InspectError("Invalid catalog: target scope must include a model and build.")
+        if inventory["device"]["model"] != target["model"] or inventory["device"]["build"] != target["build"]:
+            raise InspectError(
+                f"Catalog is scoped to {target['model']} build {target['build']}; "
+                "the connected watch does not match."
+            )
 
     states = {item["name"]: item["state"] for item in inventory["packages"]}
     candidates = []
@@ -156,7 +179,15 @@ def plan(catalog_path, dispensable):
             item["function"] not in dispensable
             or states.get(name) != "enabled"
             or name in PROTECTED_PACKAGE_NAMES
-            or name.startswith(PROTECTED_PACKAGE_PREFIXES)
+            or (
+                name.startswith(PROTECTED_PACKAGE_PREFIXES)
+                and not (
+                    name in REVIEWED_SYSTEM_CANDIDATE_PACKAGES
+                    and isinstance(target, dict)
+                    and target.get("model") == REVIEWED_CATALOG_MODEL
+                    and target.get("build") == REVIEWED_CATALOG_BUILD
+                )
+            )
         ):
             continue
         candidates.append(
