@@ -76,6 +76,27 @@ If ADB disconnects, reconnect the watch before rollback: run `adb pair` over Wi-
 
 A system update or model variant change invalidates the session snapshot for new applications. `apply` refreshes the inventory and preview and refuses a different variant, Android version, or build. Run `inspect` and `plan` to review the updated system, then create a snapshot in a separate private directory for a new session; do not overwrite the old snapshot. For example, run `python3 scripts/watchctl.py snapshot --state-dir "$HOME/Library/Application Support/cleanGalaxyWatch/R870XXU2"` and pass that same `--state-dir` to `apply` and `rollback` in the new session. The old journal remains linked to the watch by its stable fingerprint and variant. To roll back an old operation after an update, confirm the exact package name before restoring it. A configuration snapshot covers only package states and changes made by the CLI; it is not a backup of personal data or apps.
 
+## Reference-workout measurements
+
+Record two measurements before applying an optimization and two after applying the groups you want to evaluate. Each record is tied to the watch identity, Android version, and build from a read-only ADB inventory.
+
+```sh
+python3 scripts/watchctl.py measure record --phase before
+```
+
+Run the command twice with `--phase before`, then twice with `--phase after`. Each run guides you through the 30-minute duration, workout conditions, starting and ending battery percentage, a 1-to-5 responsiveness score and notes, and checks for Samsung Health workout recording, heart rate, GPS, phone sync, notifications, calls, and watch update availability. Keep the activity and settings consistent across all four measurements.
+
+Compare the records after all four workouts:
+
+```sh
+python3 scripts/watchctl.py measure compare
+python3 scripts/watchctl.py measure compare --json
+```
+
+The comparison reports average battery drain and responsiveness changes separately. If a sample is missing, the report identifies the missing count and can show an observed change from the available samples, marked as an incomplete sample. If either phase has no samples, it reports that measure as missing data. It rejects comparisons with different workout conditions, watch identity, model, Android version, or build. A profile is marked validated only when all essential-function checks pass, at least one measure improves, and neither battery drain nor responsiveness regresses. Missing data, an essential-function failure, no measurable gain, or mixed results cannot validate a profile.
+
+Raw measurements and comparison reports are saved as `measurements.json` and `comparison.json` in the private state directory. The default directory is `~/Library/Application Support/cleanGalaxyWatch`, outside the repository; both the directory and reports use private permissions. Keep any custom `--state-dir` outside Git or under the ignored `.local/` directory. Do not publish raw reports or watch identifiers.
+
 ## Development
 
 ```sh

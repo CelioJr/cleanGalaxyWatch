@@ -16,6 +16,9 @@ Capabilities that must remain available after an **optimization**: workout recor
 **Reference workout**:
 A 30-minute Samsung Health session with heart rate and GPS, used to compare the watch before and after an **optimization**.
 
+**Reference-workout measurement**:
+A private record of one reference workout's duration, conditions, starting and ending battery level, observed responsiveness, and **essential function** checks. A comparison requires two measurements before and two after an optimization.
+
 **Configuration snapshot**:
 A record of the package and settings state that the project may change on the **target watch**, captured before the first change.
 _Avoid_: full backup
@@ -36,4 +39,4 @@ A set of **deactivation candidates** that the user reviews and approves as one s
 A **target watch** capability that the user said they do not need to keep, distinct from **essential functions**.
 
 **Validated profile**:
-A set of approved and tested **deactivation candidates** for a specific **target watch** variant and system version, with no loss of **essential functions**.
+A set of approved and tested **deactivation candidates** for a specific **target watch** variant and system version, with all **essential functions** passing and measurable improvement in battery drain or responsiveness without a regression in the other measure.

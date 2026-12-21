@@ -141,6 +141,31 @@ class InspectCliTest(unittest.TestCase):
             check=False,
         )
 
+    def record_reference_measurement(
+        self,
+        state_dir,
+        phase,
+        battery_start,
+        battery_end,
+        responsiveness_score,
+        conditions="indoor treadmill; heart rate on; GPS off; brightness 40%",
+        essential_checks=None,
+    ):
+        essential_checks = essential_checks or [True] * 7
+        answers = [
+            "30",
+            conditions,
+            str(battery_start),
+            str(battery_end),
+            str(responsiveness_score),
+            "Touch response was recorded during the workout.",
+            *["yes" if passed else "no" for passed in essential_checks],
+        ]
+        return self.run_cli(
+            "measure", "record", "--phase", phase, "--state-dir", str(state_dir),
+            answer="\n".join(answers) + "\n",
+        )
+
     def prepare_applied_change(self):
         state_dir, watch_state, catalog = self.prepare_change()
         snapshot = self.run_cli("snapshot", "--state-dir", str(state_dir))
@@ -414,6 +439,187 @@ class InspectCliTest(unittest.TestCase):
         self.assertNotEqual(attempted.returncode, 0)
         self.assertEqual(json.loads(watch_state.read_text(encoding="utf-8"))["android"], "enabled")
         self.assertNotIn("disable-user --user 0 android", self.log.read_text(encoding="utf-8"))
+
+    def test_reference_workout_measurements_are_compared_and_saved_privately(self):
+        state_dir, _, _ = self.prepare_change()
+        records = [
+            ("before", 91, 87, 2),
+            ("before", 90, 86, 3),
+            ("after", 91, 89, 4),
+            ("after", 90, 88, 4),
+        ]
+        for phase, battery_start, battery_end, score in records:
+            recorded = self.record_reference_measurement(
+                state_dir, phase, battery_start, battery_end, score,
+            )
+            self.assertEqual(recorded.returncode, 0, recorded.stderr)
+
+        compared = self.run_cli("measure", "compare", "--state-dir", str(state_dir), "--json")
+
+        self.assertEqual(compared.returncode, 0, compared.stderr)
+        report = json.loads(compared.stdout)
+        self.assertEqual(report["status"], "complete")
+        self.assertEqual(report["battery"]["before_average_drain_percent"], 4)
+        self.assertEqual(report["battery"]["after_average_drain_percent"], 2)
+        self.assertEqual(report["battery"]["gain_percentage_points"], 2)
+        self.assertEqual(report["responsiveness"]["before_average_score"], 2.5)
+        self.assertEqual(report["responsiveness"]["after_average_score"], 4)
+        self.assertTrue(report["essential_functions_passed"])
+        self.assertTrue(report["profile_validated"])
+        human_report = self.run_cli("measure", "compare", "--state-dir", str(state_dir))
+        self.assertEqual(human_report.returncode, 0, human_report.stderr)
+        self.assertIn("gain 2 percentage points", human_report.stdout)
+        self.assertIn("Profile status: validated", human_report.stdout)
+        self.assertTrue((state_dir / "measurements.json").exists())
+        self.assertTrue((state_dir / "comparison.json").exists())
+        self.assertEqual(stat.S_IMODE(state_dir.stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE((state_dir / "measurements.json").stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE((state_dir / "comparison.json").stat().st_mode), 0o600)
+
+    def test_measurement_record_rejects_a_duration_other_than_thirty_minutes(self):
+        state_dir, _, _ = self.prepare_change()
+
+        recorded = self.run_cli(
+            "measure", "record", "--phase", "before", "--state-dir", str(state_dir),
+            answer="25\n",
+        )
+
+        self.assertNotEqual(recorded.returncode, 0)
+        self.assertIn("exactly 30 minutes", recorded.stderr)
+        self.assertFalse((state_dir / "measurements.json").exists())
+
+    def test_comparison_reports_missing_samples_without_claiming_gain_or_loss(self):
+        state_dir, _, _ = self.prepare_change()
+        for battery_start, battery_end, score in ((91, 87, 2), (90, 86, 3)):
+            recorded = self.record_reference_measurement(
+                state_dir, "before", battery_start, battery_end, score,
+            )
+            self.assertEqual(recorded.returncode, 0, recorded.stderr)
+
+        compared = self.run_cli("measure", "compare", "--state-dir", str(state_dir), "--json")
+
+        self.assertEqual(compared.returncode, 0, compared.stderr)
+        report = json.loads(compared.stdout)
+        self.assertEqual(report["status"], "incomplete_data")
+        self.assertEqual(report["missing_data"], {"before": 0, "after": 2})
+        self.assertEqual(report["battery"]["result"], "missing_data")
+        self.assertIsNone(report["battery"]["gain_percentage_points"])
+        self.assertEqual(report["responsiveness"]["result"], "missing_data")
+        self.assertIsNone(report["responsiveness"]["score_gain"])
+        self.assertFalse(report["profile_validated"])
+        self.assertEqual(report["profile_status"], "not_validated_missing_data")
+
+    def test_incomplete_comparison_preserves_observed_gain_and_marks_missing_samples(self):
+        state_dir, _, _ = self.prepare_change()
+        for phase, battery_start, battery_end, score in (
+            ("before", 91, 87, 2),
+            ("before", 90, 86, 3),
+            ("after", 91, 89, 4),
+        ):
+            recorded = self.record_reference_measurement(
+                state_dir, phase, battery_start, battery_end, score,
+            )
+            self.assertEqual(recorded.returncode, 0, recorded.stderr)
+
+        compared = self.run_cli("measure", "compare", "--state-dir", str(state_dir), "--json")
+
+        self.assertEqual(compared.returncode, 0, compared.stderr)
+        report = json.loads(compared.stdout)
+        self.assertEqual(report["status"], "incomplete_data")
+        self.assertEqual(report["missing_data"], {"before": 0, "after": 1})
+        self.assertEqual(report["battery"]["result"], "gain")
+        self.assertEqual(report["battery"]["gain_percentage_points"], 2)
+        self.assertEqual(report["responsiveness"]["result"], "gain")
+        self.assertEqual(report["responsiveness"]["score_gain"], 1.5)
+        self.assertFalse(report["profile_validated"])
+        self.assertEqual(report["profile_status"], "not_validated_missing_data")
+
+    def test_comparison_rejects_measurements_with_different_workout_conditions(self):
+        state_dir, _, _ = self.prepare_change()
+        measurements = [
+            ("before", 91, 87, 2, "indoor treadmill; heart rate on; GPS off; brightness 40%"),
+            ("before", 90, 86, 3, "indoor treadmill; heart rate on; GPS off; brightness 40%"),
+            ("after", 91, 89, 4, "outdoor run; heart rate and GPS on; brightness 60%"),
+            ("after", 90, 88, 4, "outdoor run; heart rate and GPS on; brightness 60%"),
+        ]
+        for phase, battery_start, battery_end, score, conditions in measurements:
+            recorded = self.record_reference_measurement(
+                state_dir, phase, battery_start, battery_end, score, conditions=conditions,
+            )
+            self.assertEqual(recorded.returncode, 0, recorded.stderr)
+
+        compared = self.run_cli("measure", "compare", "--state-dir", str(state_dir), "--json")
+
+        self.assertNotEqual(compared.returncode, 0)
+        self.assertIn("Measurements are incompatible", compared.stderr)
+        self.assertIn("workout conditions differ", compared.stderr)
+        self.assertFalse((state_dir / "comparison.json").exists())
+
+    def test_comparison_rejects_measurements_from_different_watch_builds(self):
+        state_dir, _, _ = self.prepare_change()
+        state_dir = state_dir / "build-mismatch-case"
+        for battery_start, battery_end, score in ((91, 87, 2), (90, 86, 3)):
+            recorded = self.record_reference_measurement(
+                state_dir, "before", battery_start, battery_end, score,
+            )
+            self.assertEqual(recorded.returncode, 0, recorded.stderr)
+        self.env["FAKE_BUILD"] = "R870XXU2"
+        for battery_start, battery_end, score in ((91, 89, 4), (90, 88, 4)):
+            recorded = self.record_reference_measurement(
+                state_dir, "after", battery_start, battery_end, score,
+            )
+            self.assertEqual(recorded.returncode, 0, recorded.stderr)
+
+        compared = self.run_cli("measure", "compare", "--state-dir", str(state_dir), "--json")
+
+        self.assertNotEqual(compared.returncode, 0)
+        self.assertIn("Measurements are incompatible", compared.stderr)
+        self.assertIn("watch model, version, build, or identity differ", compared.stderr)
+        self.assertFalse((state_dir / "comparison.json").exists())
+
+    def test_profile_is_not_validated_when_an_essential_function_fails_or_gain_is_absent(self):
+        state_dir, _, _ = self.prepare_change()
+        state_dir = state_dir / "failed-function-case"
+        measurements = [
+            ("before", 91, 87, 2, [True] * 7),
+            ("before", 90, 86, 3, [True] * 7),
+            ("after", 91, 89, 4, [True, False, True, True, True, True, True]),
+            ("after", 90, 88, 4, [True] * 7),
+        ]
+        for phase, battery_start, battery_end, score, checks in measurements:
+            recorded = self.record_reference_measurement(
+                state_dir, phase, battery_start, battery_end, score, essential_checks=checks,
+            )
+            self.assertEqual(recorded.returncode, 0, recorded.stderr)
+        failed_function_report = self.run_cli("measure", "compare", "--state-dir", str(state_dir), "--json")
+
+        self.assertEqual(failed_function_report.returncode, 0, failed_function_report.stderr)
+        failed_report = json.loads(failed_function_report.stdout)
+        self.assertFalse(failed_report["profile_validated"])
+        self.assertEqual(failed_report["profile_status"], "not_validated_essential_function_failed")
+        self.assertIn("heart_rate", [failure["function"] for failure in failed_report["essential_function_failures"]])
+
+        no_gain_state_dir, _, _ = self.prepare_change()
+        no_gain_state_dir = no_gain_state_dir / "no-gain-case"
+        unchanged = [
+            ("before", 91, 87, 3),
+            ("before", 90, 86, 3),
+            ("after", 91, 87, 3),
+            ("after", 90, 86, 3),
+        ]
+        for phase, battery_start, battery_end, score in unchanged:
+            recorded = self.record_reference_measurement(
+                no_gain_state_dir, phase, battery_start, battery_end, score,
+            )
+            self.assertEqual(recorded.returncode, 0, recorded.stderr)
+        no_gain_report = self.run_cli("measure", "compare", "--state-dir", str(no_gain_state_dir), "--json")
+
+        self.assertEqual(no_gain_report.returncode, 0, no_gain_report.stderr)
+        no_gain = json.loads(no_gain_report.stdout)
+        self.assertFalse(no_gain["profile_validated"])
+        self.assertEqual(no_gain["profile_status"], "not_validated_no_measurable_gain")
+        self.assertEqual(no_gain["battery"]["result"], "no_change")
+        self.assertEqual(no_gain["responsiveness"]["result"], "no_change")
 
     def test_user_can_snapshot_apply_one_change_and_roll_it_back(self):
         state_dir, watch_state, catalog = self.prepare_change()

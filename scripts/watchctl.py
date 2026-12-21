@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 import watch_state
+import reference_workout
 
 
 WATCH4_MODELS = re.compile(r"SM-R(?:860|865|870|875|880|885|890|895)[A-Z]?")
@@ -466,6 +467,14 @@ def main():
     rollback_selection.add_argument("--package", help="Roll back a recorded change for this package")
     rollback_selection.add_argument("--all", action="store_true", help="Roll back all recorded changes")
     rollback_parser.add_argument("--state-dir", type=Path, default=watch_state.DEFAULT_STATE_DIR)
+    measurement_parser = commands.add_parser("measure", help="Record or compare reference-workout measurements")
+    measurement_commands = measurement_parser.add_subparsers(dest="measurement_command", required=True)
+    record_parser = measurement_commands.add_parser("record", help="Record one 30-minute reference workout")
+    record_parser.add_argument("--phase", choices=("before", "after"), required=True)
+    record_parser.add_argument("--state-dir", type=Path, default=watch_state.DEFAULT_STATE_DIR)
+    compare_parser = measurement_commands.add_parser("compare", help="Compare two before and two after workouts")
+    compare_parser.add_argument("--state-dir", type=Path, default=watch_state.DEFAULT_STATE_DIR)
+    compare_parser.add_argument("--json", action="store_true", help="Print the comparison report as JSON")
     args = parser.parse_args()
 
     try:
@@ -479,8 +488,19 @@ def main():
         if args.command == "rollback":
             rollback_all(args) if args.all else rollback_one(args)
             return 0
+        if args.command == "measure":
+            if args.measurement_command == "record":
+                reference_workout.record_measurement(args.state_dir, args.phase, inspect()["device"])
+                return 0
+            report, path = reference_workout.compare_measurements(args.state_dir)
+            if args.json:
+                print(json.dumps(report, ensure_ascii=False, indent=2))
+            else:
+                print(reference_workout.format_report(report))
+                print(f"Private comparison report saved at {path}.")
+            return 0
         result = inspect() if args.command == "inspect" else plan(args.catalog, set(args.dispensable))
-    except (InspectError, watch_state.StateError) as error:
+    except (InspectError, watch_state.StateError, reference_workout.MeasurementError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
 
