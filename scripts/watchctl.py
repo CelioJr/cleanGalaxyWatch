@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only Galaxy Watch inventory through ADB."""
+"""Inspect and cautiously change one Galaxy Watch package through ADB."""
 
 import argparse
 import json
@@ -7,6 +7,8 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+
+import watch_state
 
 
 WATCH4_MODELS = re.compile(r"SM-R(?:860|865|870|875|880|885|890|895)[A-Z]?")
@@ -167,6 +169,81 @@ def plan(catalog_path, dispensable):
     }
 
 
+def require_same_device(expected, actual):
+    if expected != actual:
+        raise InspectError("O relógio ou a build mudou desde o snapshot. Faça um novo inventário.")
+
+
+def apply_one(args):
+    preview = plan(args.catalog, set(args.dispensable))
+    candidate = next(
+        (item for item in preview["candidates"] if item["package"] == args.package), None
+    )
+    if candidate is None:
+        raise InspectError("Pacote não consta como candidato habilitado no plano atual.")
+    snapshot = watch_state.load_snapshot(args.state_dir)
+    require_same_device(snapshot["device"], preview["device"])
+    if snapshot["packages"].get(args.package) != "enabled":
+        raise InspectError("O snapshot não registra este pacote como habilitado.")
+    journal = watch_state.load_journal(args.state_dir)
+    if any(entry.get("status") != "restored" for entry in journal):
+        raise InspectError("Já há uma mudança ativa. Restaure-a antes de aplicar outra nesta versão.")
+
+    print(f"Prévia para {preview['device']['model']} · build {preview['device']['build']}")
+    print(f"Pacote: {args.package} · estado atual: enabled · risco: {candidate['risk']}")
+    print(f"Motivo: {candidate['reason']}")
+    print("Operação: disable-user --user 0; restauração: enable --user 0")
+    try:
+        confirmation = input(f"Digite {args.package} para aprovar: ")
+    except EOFError as error:
+        raise InspectError("Aprovação ausente; nenhuma mudança foi aplicada.") from error
+    if confirmation != args.package:
+        raise InspectError("Aprovação não corresponde ao pacote; nenhuma mudança foi aplicada.")
+
+    entry = {"package": args.package, "status": "pending", "started_at": watch_state.now()}
+    journal.append(entry)
+    watch_state.save_journal(args.state_dir, journal)
+    try:
+        adb("-s", preview["device"]["serial"], "shell", "pm", "disable-user", "--user", "0", args.package)
+        if args.package not in packages(preview["device"]["serial"], "-d"):
+            raise InspectError("ADB não confirmou a desativação do pacote.")
+    except InspectError as error:
+        entry["status"] = "unconfirmed"
+        entry["error"] = str(error)
+        watch_state.save_journal(args.state_dir, journal)
+        raise InspectError(f"Mudança não confirmada: {error}. Verifique o relógio e execute rollback.") from error
+    entry["status"] = "applied"
+    entry["finished_at"] = watch_state.now()
+    watch_state.save_journal(args.state_dir, journal)
+    print(f"Desativado: {args.package}. O histórico local permite rollback.")
+
+
+def rollback_one(args):
+    snapshot = watch_state.load_snapshot(args.state_dir)
+    journal = watch_state.load_journal(args.state_dir)
+    entry = next(
+        (item for item in reversed(journal) if item.get("package") == args.package and item.get("status") != "restored"),
+        None,
+    )
+    if entry is None:
+        raise InspectError("Nenhuma mudança ativa registrada para este pacote.")
+    inventory = inspect()
+    require_same_device(snapshot["device"], inventory["device"])
+    if snapshot["packages"].get(args.package) != "enabled":
+        raise InspectError("O snapshot não permite restaurar este pacote com segurança.")
+    states = {item["name"]: item["state"] for item in inventory["packages"]}
+    if states.get(args.package) == "disabled":
+        adb("-s", inventory["device"]["serial"], "shell", "pm", "enable", "--user", "0", args.package)
+        if args.package not in packages(inventory["device"]["serial"], "-e"):
+            raise InspectError("ADB não confirmou a restauração do pacote.")
+    elif states.get(args.package) != "enabled":
+        raise InspectError("Pacote não encontrado no relógio; restauração interrompida.")
+    entry["status"] = "restored"
+    entry["restored_at"] = watch_state.now()
+    watch_state.save_journal(args.state_dir, journal)
+    print(f"Restaurado: {args.package}.")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Inventário seguro do Galaxy Watch 4")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -178,11 +255,33 @@ def main():
         "--dispensable", action="append", required=True, help="Função que você não usa; repetível"
     )
     plan_parser.add_argument("--json", action="store_true", help="Emitir JSON para uso local")
+    snapshot_parser = commands.add_parser("snapshot", help="Guardar estado antes da primeira mudança")
+    snapshot_parser.add_argument(
+        "--state-dir", type=Path, default=watch_state.DEFAULT_STATE_DIR, help="Diretório privado no Mac"
+    )
+    apply_parser = commands.add_parser("apply", help="Desativar um candidato aprovado")
+    apply_parser.add_argument("--catalog", required=True, help="Catálogo local revisado em JSON")
+    apply_parser.add_argument("--dispensable", action="append", required=True)
+    apply_parser.add_argument("--package", required=True)
+    apply_parser.add_argument("--state-dir", type=Path, default=watch_state.DEFAULT_STATE_DIR)
+    rollback_parser = commands.add_parser("rollback", help="Restaurar uma mudança registrada")
+    rollback_parser.add_argument("--package", required=True)
+    rollback_parser.add_argument("--state-dir", type=Path, default=watch_state.DEFAULT_STATE_DIR)
     args = parser.parse_args()
 
     try:
+        if args.command == "snapshot":
+            path = watch_state.create_snapshot(args.state_dir, inspect())
+            print(f"Snapshot de configuração salvo em {path}.")
+            return 0
+        if args.command == "apply":
+            apply_one(args)
+            return 0
+        if args.command == "rollback":
+            rollback_one(args)
+            return 0
         result = inspect() if args.command == "inspect" else plan(args.catalog, set(args.dispensable))
-    except InspectError as error:
+    except (InspectError, watch_state.StateError) as error:
         print(f"Erro: {error}", file=sys.stderr)
         return 1
 

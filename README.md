@@ -1,6 +1,6 @@
 # cleanGalaxyWatch
 
-Ferramentas para investigar bateria e desempenho do Galaxy Watch 4 durante exercícios. O projeto está sendo construído por etapas. **Neste momento, apenas o inventário somente leitura está disponível.** O CLI ainda não desativa pacotes nem cria snapshots de configuração.
+Ferramentas para investigar bateria e desempenho do Galaxy Watch 4 durante exercícios. O CLI já oferece inventário, prévia, snapshot de configuração, aplicação de **um pacote por vez** e rollback. A validação no relógio real ainda está prevista no [ticket #7](https://github.com/CelioJr/cleanGalaxyWatch/issues/7).
 
 ## Requisitos
 
@@ -36,7 +36,31 @@ cp examples/candidates.example.json .local/candidates.json
 python3 scripts/watchctl.py plan --catalog .local/candidates.json --dispensable music
 ```
 
-Repita `--dispensable` para cada função que você não usa. O plano mostra apenas pacotes habilitados, presentes no catálogo e associados às funções selecionadas. Funções essenciais como saúde, frequência cardíaca, GPS, sincronização, notificações, chamadas e atualizações não podem ser marcadas como dispensáveis pelos seus nomes reservados. Pacotes dos namespaces Android, Google, Samsung e Sec ficam fora do plano até termos uma classificação validada no relógio real. Revise cada associação do catálogo: um nome de função incorreto ainda pode classificar mal outros pacotes. **O comando apenas apresenta uma prévia; nenhuma desativação está implementada nesta etapa.** Mantenha o catálogo local e a saída bruta fora do Git.
+Repita `--dispensable` para cada função que você não usa. O plano mostra apenas pacotes habilitados, presentes no catálogo e associados às funções selecionadas. Funções essenciais como saúde, frequência cardíaca, GPS, sincronização, notificações, chamadas e atualizações não podem ser marcadas como dispensáveis pelos seus nomes reservados. Pacotes dos namespaces Android, Google, Samsung e Sec ficam fora do plano até termos uma classificação validada no relógio real. Revise cada associação do catálogo: um nome de função incorreto ainda pode classificar mal outros pacotes. Mantenha o catálogo local e a saída bruta fora do Git.
+
+## Snapshot, aplicação e rollback
+
+Crie um snapshot de configuração antes de qualquer alteração:
+
+```sh
+python3 scripts/watchctl.py snapshot
+```
+
+O snapshot e o histórico ficam em `~/Library/Application Support/cleanGalaxyWatch`, fora do repositório. O snapshot não é sobrescrito. Depois de revisar o plano, aplique **um** candidato por vez:
+
+```sh
+python3 scripts/watchctl.py apply --catalog .local/candidates.json --dispensable music --package com.example.music
+```
+
+O CLI mostra a prévia e pede que você digite o nome exato do pacote para aprovar. O pacote do exemplo é fictício; substitua-o por um candidato real da prévia. Esta versão usa apenas `pm disable-user --user 0` e exige rollback antes de aplicar outro pacote.
+
+Para restaurar a mudança registrada:
+
+```sh
+python3 scripts/watchctl.py rollback --package com.example.music
+```
+
+Se a conexão ADB cair durante a aplicação, reconecte o relógio antes do rollback. O histórico preserva mudanças não confirmadas para esse caso. O snapshot de configuração cobre apenas o estado dos pacotes e mudanças feitas pelo CLI; não é backup dos dados pessoais ou apps.
 
 ## Desenvolvimento
 

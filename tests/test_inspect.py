@@ -1,5 +1,6 @@
 import json
 import os
+import stat
 import subprocess
 import sys
 import tempfile
@@ -12,8 +13,10 @@ CLI = ROOT / "scripts" / "watchctl.py"
 
 
 FAKE_ADB = """#!{python}
+import json
 import os
 import sys
+from pathlib import Path
 
 args = sys.argv[1:]
 with open(os.environ["FAKE_ADB_LOG"], "a", encoding="utf-8") as log:
@@ -23,6 +26,12 @@ if args == ["devices", "-l"]:
     print(os.environ["FAKE_DEVICES"])
 elif len(args) >= 5 and args[:3] == ["-s", "watch-1", "shell"]:
     command = args[3:]
+    state_path = os.environ.get("FAKE_STATE_PATH")
+    state = json.loads(Path(state_path).read_text()) if state_path else {{
+        "com.samsung.health": "enabled",
+        "com.example.music": "enabled",
+        "com.example.unused": "disabled",
+    }}
     if command[:1] == ["getprop"]:
         values = {{
             "ro.product.model": os.environ.get("FAKE_MODEL", "SM-R870"),
@@ -31,9 +40,20 @@ elif len(args) >= 5 and args[:3] == ["-s", "watch-1", "shell"]:
         }}
         print(values.get(command[1], ""))
     elif command == ["pm", "list", "packages", "--user", "0", "-e"]:
-        print("package:com.samsung.health\\npackage:com.example.music")
+        print("\\n".join("package:" + name for name, value in state.items() if value == "enabled"))
     elif command == ["pm", "list", "packages", "--user", "0", "-d"]:
-        print("package:com.example.unused")
+        print("\\n".join("package:" + name for name, value in state.items() if value == "disabled"))
+    elif len(command) == 5 and command[:4] == ["pm", "disable-user", "--user", "0"]:
+        state[command[4]] = "disabled"
+        Path(state_path).write_text(json.dumps(state))
+        if os.environ.get("FAKE_DISABLE_FAIL"):
+            print("connection lost", file=sys.stderr)
+            sys.exit(1)
+        print("new state: disabled-user")
+    elif len(command) == 5 and command[:4] == ["pm", "enable", "--user", "0"]:
+        state[command[4]] = "enabled"
+        Path(state_path).write_text(json.dumps(state))
+        print("new state: enabled")
     else:
         sys.exit(2)
 else:
@@ -67,6 +87,34 @@ class InspectCliTest(unittest.TestCase):
             text=True,
             check=False,
         )
+
+    def prepare_change(self):
+        temp = Path(self.temp.name)
+        state_dir = temp / "private-state"
+        watch_state = temp / "watch-state.json"
+        watch_state.write_text(
+            json.dumps({"com.samsung.health": "enabled", "com.example.music": "enabled"}),
+            encoding="utf-8",
+        )
+        self.env["FAKE_STATE_PATH"] = str(watch_state)
+        catalog = temp / "candidates.json"
+        catalog.write_text(
+            json.dumps(
+                {
+                    "candidates": [
+                        {
+                            "package": "com.example.music",
+                            "function": "music",
+                            "reason": "Não uso música no relógio",
+                            "risk": "low",
+                            "group": "media",
+                        }
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        return state_dir, watch_state, catalog
 
     def test_user_can_inventory_watch_without_writing_to_it(self):
         result = self.run_inspect()
@@ -272,6 +320,133 @@ class InspectCliTest(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["candidates"], [])
+
+    def test_user_can_snapshot_apply_one_change_and_roll_it_back(self):
+        state_dir, watch_state, catalog = self.prepare_change()
+
+        snapshot = subprocess.run(
+            [sys.executable, str(CLI), "snapshot", "--state-dir", str(state_dir)],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(snapshot.returncode, 0, snapshot.stderr)
+        self.assertTrue((state_dir / "snapshot.json").exists())
+        self.assertEqual(stat.S_IMODE(state_dir.stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE((state_dir / "snapshot.json").stat().st_mode), 0o600)
+
+        apply = subprocess.run(
+            [
+                sys.executable,
+                str(CLI),
+                "apply",
+                "--state-dir",
+                str(state_dir),
+                "--catalog",
+                str(catalog),
+                "--dispensable",
+                "music",
+                "--package",
+                "com.example.music",
+            ],
+            env=self.env,
+            input="com.example.music\n",
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(apply.returncode, 0, apply.stderr)
+        self.assertIn("Não uso música no relógio", apply.stdout)
+        self.assertEqual(json.loads(watch_state.read_text())["com.example.music"], "disabled")
+
+        rollback = subprocess.run(
+            [sys.executable, str(CLI), "rollback", "--state-dir", str(state_dir), "--package", "com.example.music"],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(rollback.returncode, 0, rollback.stderr)
+        self.assertEqual(json.loads(watch_state.read_text())["com.example.music"], "enabled")
+        self.assertIn("Restaurado", rollback.stdout)
+
+    def test_apply_without_snapshot_does_not_write_to_watch(self):
+        state_dir, watch_state, catalog = self.prepare_change()
+
+        result = subprocess.run(
+            [sys.executable, str(CLI), "apply", "--state-dir", str(state_dir), "--catalog", str(catalog), "--dispensable", "music", "--package", "com.example.music"],
+            env=self.env,
+            input="com.example.music\n",
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Snapshot de configuração ausente", result.stderr)
+        self.assertEqual(json.loads(watch_state.read_text())["com.example.music"], "enabled")
+        self.assertNotIn("disable-user --user", self.log.read_text(encoding="utf-8"))
+
+    def test_ambiguous_adb_failure_can_be_rolled_back(self):
+        state_dir, watch_state, catalog = self.prepare_change()
+        snapshot = subprocess.run(
+            [sys.executable, str(CLI), "snapshot", "--state-dir", str(state_dir)],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(snapshot.returncode, 0, snapshot.stderr)
+        self.env["FAKE_DISABLE_FAIL"] = "1"
+
+        apply = subprocess.run(
+            [sys.executable, str(CLI), "apply", "--state-dir", str(state_dir), "--catalog", str(catalog), "--dispensable", "music", "--package", "com.example.music"],
+            env=self.env,
+            input="com.example.music\n",
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(apply.returncode, 0)
+        self.assertIn("execute rollback", apply.stderr)
+        self.assertEqual(json.loads(watch_state.read_text())["com.example.music"], "disabled")
+        self.env.pop("FAKE_DISABLE_FAIL")
+
+        rollback = subprocess.run(
+            [sys.executable, str(CLI), "rollback", "--state-dir", str(state_dir), "--package", "com.example.music"],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(rollback.returncode, 0, rollback.stderr)
+        self.assertEqual(json.loads(watch_state.read_text())["com.example.music"], "enabled")
+
+    def test_wrong_confirmation_does_not_disable_package(self):
+        state_dir, watch_state, catalog = self.prepare_change()
+        snapshot = subprocess.run(
+            [sys.executable, str(CLI), "snapshot", "--state-dir", str(state_dir)],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(snapshot.returncode, 0, snapshot.stderr)
+
+        apply = subprocess.run(
+            [sys.executable, str(CLI), "apply", "--state-dir", str(state_dir), "--catalog", str(catalog), "--dispensable", "music", "--package", "com.example.music"],
+            env=self.env,
+            input="no\n",
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        self.assertNotEqual(apply.returncode, 0)
+        self.assertIn("Aprovação não corresponde", apply.stderr)
+        self.assertEqual(json.loads(watch_state.read_text())["com.example.music"], "enabled")
+        self.assertNotIn("disable-user --user", self.log.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
