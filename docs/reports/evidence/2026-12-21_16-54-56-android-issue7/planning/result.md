@@ -8,14 +8,13 @@ artifacts:
   - docs/reports/evidence/2026-12-21_16-54-56-android-issue7/planning/result.md
 blockers:
   - Owner has not completed two baseline reference workouts.
-  - Owner has not confirmed whether Gemini on the watch is unused.
   - No package write is authorized for QA.
 defects: []
 ---
 
 ## Conclusion
 
-Execution plan and cases are ready. Device execution and profile publication are blocked by the missing owner baseline and package-write authorization. The Google assistant stage also needs the owner's Gemini confirmation. No watch operation was performed in this planning run.
+Execution plan and cases are ready. Device execution and profile publication are blocked by the missing owner baseline and package-write authorization. The owner confirmed Gemini on the watch is unused. No watch operation was performed in this planning run.
 
 ## Completed
 
@@ -30,12 +29,12 @@ Execution plan and cases are ready. Device execution and profile publication are
 
 - README requires two 30-minute workouts before and two after optimization, under matching conditions.
 - `watchctl.py` has read-only inventory and plan commands, private snapshot/journal/measurement state, interactive apply/rollback, and comparison rules.
-- The owner marked voice assistants, Bixby, Google Assistant, watch payments, and Samsung Internet unused. A prior read-only inventory found four corresponding active packages; Samsung Internet was absent. The public reviewed catalog has four high-risk, separately staged candidates for one exact SM-R860 build.
+- The owner marked voice assistants, Bixby, Google Assistant, Gemini, watch payments, and Samsung Internet unused. A prior read-only inventory found four corresponding active packages; Samsung Internet was absent. The public reviewed catalog has four high-risk, separately staged candidates for one exact SM-R860 build.
 - Repository worktree already has unrelated changes in `scripts/watchctl.py` and `tests/test_inspect.py`; this planning handoff does not touch them.
 
 ## Inferences
 
-- The owner has already selected dispensable functions and the four package associations have been reviewed. Each live preview and high-risk group still needs owner review and exact confirmation. The Google package is currently identified as Gemini on Wear OS, so that stage needs an explicit Gemini-use decision.
+- The owner has already selected dispensable functions, including Gemini, and the four package associations have been reviewed. Each live preview and high-risk group still needs owner review and exact confirmation. The Google package is currently identified as Gemini on Wear OS.
 - A complete rollback demonstration should restore all recorded operations and verify their pre-application states. A later optimized profile requires a fresh approved application and post-application checks.
 
 ## Sources
@@ -63,7 +62,7 @@ Execution plan and cases are ready. Device execution and profile publication are
 
 **Matrix:** One physical Galaxy Watch 4 SM-R860 on its observed Android/Wear OS build, paired phone and same Wi-Fi network, macOS/Python 3.9+ and `adb` on PATH. Record sanitized version/build labels in private state; no other variants covered. Types: device functional, recovery, 30-minute performance/battery comparison, privacy review. No Expo/React Native gates apply to this Python CLI and watch workflow.
 
-**Prerequisites and data:** Owner provides two completed baseline workouts under a repeatable protocol (same activity, 30 minutes, comparable route/GPS, display, connectivity, health settings, and phone arrangement), starting/ending battery, 1–5 responsiveness, and all essential checks. ADB shows exactly one target watch. Recheck live model/build against `examples/candidates.sm-r860-reviewed.json` (SM-R860, `BP2A.250325.020.R860XXS2JZG3`); never use it on another build. Owner has marked Bixby, Google Assistant, voice assistants, payments, and Samsung Internet unused, but must clarify Gemini before its stage. Keep connection address and raw identifiers private.
+**Prerequisites and data:** Owner provides two completed baseline workouts under a repeatable protocol (same activity, 30 minutes, comparable route/GPS, display, connectivity, health settings, and phone arrangement), starting/ending battery, 1–5 responsiveness, and all essential checks. ADB shows exactly one target watch. Recheck live model/build against `examples/candidates.sm-r860-reviewed.json` (SM-R860, `BP2A.250325.020.R860XXS2JZG3`); never use it on another build. Owner has marked Bixby, Google Assistant, Gemini, voice assistants, payments, and Samsung Internet unused. Keep connection address and raw identifiers private.
 
 **Entry:** Real watch connected and identified; owner baseline complete; candidate catalog reviewed; explicit owner approval before each package-write stage. **Exit:** Four comparable workouts recorded; all essentials pass; rollback demonstrated and verified; comparison inspected; private-data review complete; profile published only if the CLI validation criteria pass and owner reviews the sanitized profile. Otherwise report `BLOCKED` or `FAILED`, with no validated profile claim.
 
@@ -79,10 +78,10 @@ Priority P0; covers real-inventory and candidate approval requirement. Platform:
 
 1. Run `adb devices -l`, then `python3 scripts/watchctl.py inspect`; retain raw output only privately.
 2. Confirm model, OS/build, fingerprint, and enabled packages are populated and correspond to the watch; stop if unknown or wrong.
-3. Compare live model/build to the catalog's exact target. Review its four high-risk associations and separate groups; confirm Samsung Internet remains absent. Ask the owner whether Gemini on the watch is also unused before including the Google stage.
-4. Run `python3 scripts/watchctl.py plan --catalog examples/candidates.sm-r860-reviewed.json --dispensable bixby --dispensable google-assistant --dispensable payments`. Confirm only the four reviewed active packages appear and essentials are absent. If Gemini use remains unconfirmed, exclude `--dispensable google-assistant` from any later apply.
+3. Compare live model/build to the catalog's exact target. Review its four high-risk associations and separate groups; confirm Samsung Internet remains absent. Record the owner's existing confirmation that Gemini is unused.
+4. Run `python3 scripts/watchctl.py plan --catalog examples/candidates.sm-r860-reviewed.json --dispensable bixby --dispensable google-assistant --dispensable payments`. Confirm only the four reviewed active packages appear and essentials are absent.
 
-Expected: exact matching watch and build, reviewed candidate preview, no write. Evidence: redacted inventory and plan notes, Gemini decision. Postcondition: no package state changes.
+Expected: exact matching watch and build, reviewed candidate preview, no write. Evidence: redacted inventory and plan notes, recorded owner Gemini confirmation. Postcondition: no package state changes.
 
 ### GW7-02 — Record two baseline workouts
 
@@ -97,7 +96,7 @@ Expected: two complete, comparable baseline records with observable essential ou
 
 ### GW7-03 — Snapshot and stage an approved group
 
-Priority P0; covers snapshot, owner approval, and staged application. Same platform/environment; prerequisites: GW7-01/02 complete, exact matching stable build, reviewed group, explicit owner authorization for the actual write; confirmed Gemini is unused before group `03-google-assistant`. Test data: one of four high-risk groups in catalog order.
+Priority P0; covers snapshot, owner approval, and staged application. Same platform/environment; prerequisites: GW7-01/02 complete, exact matching stable build, reviewed group, explicit owner authorization for the actual write; the owner's Gemini-unused confirmation is recorded for group `03-google-assistant`. Test data: one of four high-risk groups in catalog order.
 
 1. Run `python3 scripts/watchctl.py snapshot` once; confirm its private path and pre-change enabled states.
 2. Preview the group again. Have owner review names, reasons, risks, and group contents.
@@ -159,4 +158,4 @@ GW7-01 → GW7-02 (twice) → GW7-03 → GW7-04 (repeat per group) → GW7-05 �
 
 ## Next action
 
-Owner completes the two baseline workouts and supplies their private measurement outcomes, and confirms whether Gemini is unused. Coordinator then schedules Android execution only after package-write scope and group approvals are explicit.
+Owner completes the two baseline workouts and supplies their private measurement outcomes. Coordinator then schedules Android execution only after package-write scope and group approvals are explicit.
