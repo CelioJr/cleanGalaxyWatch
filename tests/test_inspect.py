@@ -28,6 +28,7 @@ elif len(args) >= 5 and args[:3] == ["-s", os.environ.get("FAKE_SERIAL", "watch-
     command = args[3:]
     state_path = os.environ.get("FAKE_STATE_PATH")
     state = json.loads(Path(state_path).read_text()) if state_path else {{
+        "android": "enabled",
         "com.samsung.health": "enabled",
         "com.example.music": "enabled",
         "com.example.unused": "disabled",
@@ -107,7 +108,7 @@ class InspectCliTest(unittest.TestCase):
         state_dir = temp / "private-state"
         watch_state = temp / "watch-state.json"
         watch_state.write_text(
-            json.dumps({"com.samsung.health": "enabled", "com.example.music": "enabled"}),
+            json.dumps({"android": "enabled", "com.samsung.health": "enabled", "com.example.music": "enabled"}),
             encoding="utf-8",
         )
         self.env["FAKE_STATE_PATH"] = str(watch_state)
@@ -186,6 +187,7 @@ class InspectCliTest(unittest.TestCase):
                     "device_fingerprint": "9f9f5111f7b27a781f1f1ddde5ebc2dd2b796bfc7365c9c28b548e564176929f",
                 },
                 "packages": [
+                    {"name": "android", "state": "enabled"},
                     {"name": "com.example.music", "state": "enabled"},
                     {"name": "com.example.unused", "state": "disabled"},
                     {"name": "com.samsung.health", "state": "enabled"},
@@ -378,6 +380,40 @@ class InspectCliTest(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["candidates"], [])
+
+    def test_android_system_package_is_never_proposed_or_applied_from_catalog(self):
+        state_dir, watch_state, catalog = self.prepare_change()
+        catalog.write_text(
+            json.dumps(
+                {
+                    "candidates": [
+                        {
+                            "package": "android",
+                            "function": "music",
+                            "reason": "Misclassified system package",
+                            "risk": "low",
+                            "group": "media",
+                        }
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        plan = self.run_cli(
+            "plan", "--catalog", str(catalog), "--dispensable", "music", "--json",
+        )
+
+        self.assertEqual(plan.returncode, 0, plan.stderr)
+        self.assertEqual(json.loads(plan.stdout)["candidates"], [])
+        self.assertEqual(self.run_cli("snapshot", "--state-dir", str(state_dir)).returncode, 0)
+        attempted = self.run_cli(
+            "apply", "--state-dir", str(state_dir), "--catalog", str(catalog),
+            "--dispensable", "music", "--package", "android", answer="android\n",
+        )
+
+        self.assertNotEqual(attempted.returncode, 0)
+        self.assertEqual(json.loads(watch_state.read_text(encoding="utf-8"))["android"], "enabled")
+        self.assertNotIn("disable-user --user 0 android", self.log.read_text(encoding="utf-8"))
 
     def test_user_can_snapshot_apply_one_change_and_roll_it_back(self):
         state_dir, watch_state, catalog = self.prepare_change()

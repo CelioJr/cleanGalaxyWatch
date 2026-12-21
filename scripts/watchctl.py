@@ -13,7 +13,7 @@ import watch_state
 
 
 WATCH4_MODELS = re.compile(r"SM-R(?:860|865|870|875|880|885|890|895)[A-Z]?")
-PACKAGE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+")
+PACKAGE_NAME = re.compile(r"(?:android|[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+)")
 ESSENTIAL_FUNCTIONS = {
     "health",
     "samsung-health",
@@ -25,11 +25,13 @@ ESSENTIAL_FUNCTIONS = {
     "updates",
 }
 PROTECTED_PACKAGE_PREFIXES = (
+    "android.",
     "com.android.",
     "com.google.",
     "com.samsung.",
     "com.sec.",
 )
+PROTECTED_PACKAGE_NAMES = {"android"}
 
 
 class InspectError(Exception):
@@ -152,6 +154,7 @@ def plan(catalog_path, dispensable):
         if (
             item["function"] not in dispensable
             or states.get(name) != "enabled"
+            or name in PROTECTED_PACKAGE_NAMES
             or name.startswith(PROTECTED_PACKAGE_PREFIXES)
         ):
             continue
