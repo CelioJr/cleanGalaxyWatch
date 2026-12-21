@@ -1,39 +1,39 @@
 # Galaxy Watch Optimization
 
-Vocabulário compartilhado para decidir quais mudanças melhoram o uso do relógio durante exercícios sem perder as capacidades que precisam continuar funcionando.
+Shared vocabulary for evaluating changes that improve Galaxy Watch use during workouts while preserving the capabilities that need to keep working.
 
-## Linguagem
+## Terms
 
-**Otimização**:
-Mudança avaliada pela autonomia da bateria e pela fluidez durante um **treino**, preservando as **funções essenciais**.
+**Optimization**:
+A change evaluated by battery life and workout responsiveness while preserving **essential functions**.
 
-**Treino**:
-Sessão de exercício registrada no relógio com dados de atividade e, quando aplicável, frequência cardíaca e GPS.
+**Workout**:
+An exercise session recorded on the watch with activity data and, when applicable, heart rate and GPS.
 
-**Funções essenciais**:
-Capacidades que devem continuar disponíveis após a **otimização**: registro de treinos no Samsung Health, frequência cardíaca, GPS, sincronização com o celular, notificações, chamadas e atualizações do relógio.
+**Essential functions**:
+Capabilities that must remain available after an **optimization**: workout recording in Samsung Health, heart rate, GPS, phone sync, notifications, calls, and watch updates.
 
-**Treino de referência**:
-Sessão de 30 minutos registrada no Samsung Health com frequência cardíaca e GPS, usada para comparar o relógio antes e depois de uma **otimização**.
+**Reference workout**:
+A 30-minute Samsung Health session with heart rate and GPS, used to compare the watch before and after an **optimization**.
 
-**Snapshot de configuração**:
-Registro do estado dos pacotes e das configurações que o projeto poderá alterar no **relógio-alvo**, feito antes da primeira mudança.
-_Evitar_: backup completo
+**Configuration snapshot**:
+A record of the package and settings state that the project may change on the **target watch**, captured before the first change.
+_Avoid_: full backup
 
 **Rollback**:
-Restauração das mudanças registradas pelo projeto a partir de um **snapshot de configuração**, respeitando alterações posteriores feitas fora dele.
+Restoring changes recorded by the project from a **configuration snapshot**, while respecting later changes made outside the project.
 
-**Relógio-alvo**:
-Galaxy Watch 4 usado para validar a primeira versão da **otimização** e do **rollback**.
+**Target watch**:
+The Galaxy Watch 4 used to validate the first version of the **optimization** and **rollback**.
 
-**Candidato à desativação**:
-Pacote do **relógio-alvo** associado a uma função marcada como dispensável pelo usuário e proposto para uma **otimização**; só passa a ser uma mudança após aprovação explícita.
+**Deactivation candidate**:
+A **target watch** package associated with a function the user marked dispensable and proposed for an **optimization**; it becomes a change only after explicit approval.
 
-**Grupo de aplicação**:
-Conjunto de **candidatos à desativação** que o usuário revisa e aprova como uma etapa; uma falha interrompe a etapa e mantém no histórico o resultado de cada pacote.
+**Application group**:
+A set of **deactivation candidates** that the user reviews and approves as one stage; a failure stops the stage and the journal retains the result for each package.
 
-**Função dispensável**:
-Capacidade do **relógio-alvo** que o usuário declarou não precisar manter, distinta das **funções essenciais**.
+**Dispensable function**:
+A **target watch** capability that the user said they do not need to keep, distinct from **essential functions**.
 
-**Perfil validado**:
-Conjunto de **candidatos à desativação** aprovados e testados para uma variante e versão específicas do **relógio-alvo**, sem perda das **funções essenciais**.
+**Validated profile**:
+A set of approved and tested **deactivation candidates** for a specific **target watch** variant and system version, with no loss of **essential functions**.

@@ -3,7 +3,7 @@
     {
       "package": "com.example.music",
       "function": "music",
-      "reason": "Exemplo: aplicativo de música que o dono do relógio não usa",
+      "reason": "Example: music app the watch owner does not use",
       "risk": "low",
       "group": "media"
     }

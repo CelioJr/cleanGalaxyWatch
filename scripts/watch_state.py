@@ -29,7 +29,7 @@ def create_snapshot(directory, inventory):
         "packages": {item["name"]: item["state"] for item in inventory["packages"]},
     }
     if path.exists():
-        raise StateError(f"Snapshot de configuração já existe em {path}; não será sobrescrito.")
+        raise StateError(f"Configuration snapshot already exists at {path}; refusing to overwrite it.")
     save_journal(directory, [])
     temporary = None
     try:
@@ -43,9 +43,9 @@ def create_snapshot(directory, inventory):
             os.fsync(file.fileno())
         os.link(temporary, path)
     except FileExistsError as error:
-        raise StateError(f"Snapshot de configuração já existe em {path}; não será sobrescrito.") from error
+        raise StateError(f"Configuration snapshot already exists at {path}; refusing to overwrite it.") from error
     except OSError as error:
-        raise StateError(f"Não foi possível salvar o snapshot de configuração: {error}") from error
+        raise StateError(f"Could not save configuration snapshot: {error}") from error
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
@@ -57,9 +57,9 @@ def load_snapshot(directory):
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
-        raise StateError(f"Snapshot de configuração ausente ou inválido em {path}.") from error
+        raise StateError(f"Configuration snapshot is missing or invalid at {path}.") from error
     if data.get("schema") != 1 or not isinstance(data.get("device"), dict) or not isinstance(data.get("packages"), dict):
-        raise StateError(f"Snapshot de configuração inválido em {path}.")
+        raise StateError(f"Invalid configuration snapshot at {path}.")
     return data
 
 
@@ -68,9 +68,9 @@ def load_journal(directory):
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
-        raise StateError(f"Histórico ausente ou inválido em {path}.") from error
+        raise StateError(f"Journal is missing or invalid at {path}.") from error
     if not isinstance(data, list):
-        raise StateError(f"Histórico inválido em {path}.")
+        raise StateError(f"Invalid journal at {path}.")
     return data
 
 
@@ -88,7 +88,7 @@ def save_journal(directory, entries):
             os.fsync(file.fileno())
         os.replace(temporary, directory / "journal.json")
     except OSError as error:
-        raise StateError(f"Não foi possível salvar o histórico: {error}") from error
+        raise StateError(f"Could not save journal: {error}") from error
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)

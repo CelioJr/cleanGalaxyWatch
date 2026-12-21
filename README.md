@@ -1,34 +1,34 @@
 # cleanGalaxyWatch
 
-Ferramentas para investigar bateria e desempenho do Galaxy Watch 4 durante exercícios. O CLI oferece inventário, prévia, snapshot de configuração, aplicação aprovada por grupos e rollback individual ou total. A validação no relógio real ainda está prevista no [ticket #7](https://github.com/CelioJr/cleanGalaxyWatch/issues/7).
+Tools for investigating Galaxy Watch 4 battery life and performance during workouts. The CLI supports inventory, candidate previews, configuration snapshots, approved group or single-package application, and individual or total rollback. Validation on the real watch is tracked in [issue #7](https://github.com/CelioJr/cleanGalaxyWatch/issues/7).
 
-## Requisitos
+## Requirements
 
-- macOS com Python 3.9 ou mais recente.
-- Android SDK Platform Tools (`adb`) no `PATH`.
-- Galaxy Watch 4 com ADB por Wi-Fi habilitado.
+- macOS with Python 3.9 or newer.
+- Android SDK Platform Tools (`adb`) on `PATH`.
+- A Galaxy Watch 4 with wireless debugging enabled.
 
-A [Samsung documenta o pareamento por Wi-Fi](https://developer.samsung.com/health/sensor/guide/connect-watch.html). Conecte o Mac e o relógio à mesma rede, habilite as opções de desenvolvedor e a depuração sem fio no relógio, execute `adb pair` com o endereço e código exibidos, depois `adb connect` com o endereço de conexão. Confirme a conexão com `adb devices -l`.
+Samsung documents [wireless pairing](https://developer.samsung.com/health/sensor/guide/connect-watch.html). Connect the Mac and watch to the same network, enable Developer options and wireless debugging on the watch, then run `adb pair` with the address and pairing code shown on the watch. Run `adb connect` with the connection address, then confirm the connection with `adb devices -l`.
 
-## Inventário
+## Inventory
 
 ```sh
 python3 scripts/watchctl.py inspect
 ```
 
-Para obter o resultado em JSON local:
+For local JSON output:
 
 ```sh
 python3 scripts/watchctl.py inspect --json
 ```
 
-O comando exige exatamente um dispositivo ADB conectado e confirma que o modelo pertence à família Galaxy Watch 4 antes de ler a lista de pacotes. Ele mostra o modelo, a versão Android, a identificação da build, uma impressão digital do Android ID e os pacotes habilitados ou desabilitados para o usuário principal. Nenhum pacote é alterado.
+The command requires exactly one connected ADB device and confirms it is a Galaxy Watch 4 before reading its packages. It reports the model, Android version, build ID, a fingerprint derived from the Android ID, and packages enabled or disabled for the primary user. It does not change package state.
 
-O inventário pode conter o identificador de conexão do relógio. Não envie a saída bruta ao repositório público. Se o modelo, a versão ou a conexão não forem reconhecidos, pare antes de planejar qualquer otimização.
+Inventory output may include the watch connection identifier. Do not publish raw output to the repository. If the model, version, or connection is unknown, stop before planning an optimization.
 
-## Prévia de candidatos
+## Candidate preview
 
-Depois de revisar o inventário, copie o [catálogo de exemplo](examples/candidates.example.json) para `.local/candidates.json` e substitua o pacote fictício por pacotes reais que você tenha associado a uma função dispensável. O catálogo local deve conter, para cada candidato, `package`, `function`, `reason`, `risk` (`low`, `medium` ou `high`) e `group`. Ele não é uma lista validada para o Galaxy Watch 4.
+After reviewing the inventory, copy the [example catalog](examples/candidates.example.json) to `.local/candidates.json` and replace the fictional package with packages you have associated with a dispensable function. Each local catalog candidate must include `package`, `function`, `reason`, `risk` (`low`, `medium`, or `high`), and `group`. The example is not a validated Galaxy Watch 4 package list.
 
 ```sh
 mkdir -p .local
@@ -36,50 +36,50 @@ cp examples/candidates.example.json .local/candidates.json
 python3 scripts/watchctl.py plan --catalog .local/candidates.json --dispensable music
 ```
 
-Repita `--dispensable` para cada função que você não usa. O plano mostra apenas pacotes habilitados, presentes no catálogo e associados às funções selecionadas. Funções essenciais como saúde, frequência cardíaca, GPS, sincronização, notificações, chamadas e atualizações não podem ser marcadas como dispensáveis pelos seus nomes reservados. Pacotes dos namespaces Android, Google, Samsung e Sec ficam fora do plano até termos uma classificação validada no relógio real. Revise cada associação do catálogo: um nome de função incorreto ainda pode classificar mal outros pacotes. Mantenha o catálogo local e a saída bruta fora do Git.
+Repeat `--dispensable` for each function you do not use. The plan shows only enabled packages present in the catalog and associated with the selected functions. Essential functions such as health, heart rate, GPS, sync, notifications, calls, and updates cannot be marked dispensable by their reserved names. Packages in the Android, Google, Samsung, and Sec namespaces are excluded from candidate plans. Review each catalog association: an incorrect function name can still misclassify other packages. Keep the local catalog and raw output out of Git.
 
-## Snapshot, aplicação e rollback
+## Snapshot, application, and rollback
 
-Crie um snapshot de configuração antes de qualquer alteração:
+Create a configuration snapshot before making any changes:
 
 ```sh
 python3 scripts/watchctl.py snapshot
 ```
 
-O snapshot e o histórico ficam em `~/Library/Application Support/cleanGalaxyWatch`, fora do repositório. O snapshot não é sobrescrito. Depois de revisar o plano, aplique um grupo por etapa:
+The snapshot and journal are stored in `~/Library/Application Support/cleanGalaxyWatch`, outside the repository. The snapshot is never overwritten. After reviewing the plan, apply one group per stage:
 
 ```sh
 python3 scripts/watchctl.py apply --catalog .local/candidates.json --dispensable music --group media
 ```
 
-O CLI mostra a prévia de cada candidato do grupo, com pacote, risco e motivo, e pede que você digite o nome exato do grupo para aprovar. Depois da aprovação, ele relê a identidade e o estado imediatamente antes de cada escrita. Se o estado mudou desde a prévia, interrompe o grupo e registra o conflito sem adicionar essa mudança externa ao rollback. O pacote do exemplo é fictício; substitua-o por candidatos reais da prévia. Para aprovar só um pacote, use `--package <pacote>` no lugar de `--group <grupo>`. As escritas usam apenas `pm disable-user --user 0`.
+The CLI previews each candidate in the group, including its package, risk, and reason, then asks you to type the exact group name to approve it. After approval, it rechecks device identity and package state immediately before each write. If the state changed after the preview, it stops the group and records the conflict without treating that external change as a CLI operation. The example package is fictional; replace it with real candidates from your preview. To approve only one package, use `--package <package>` instead of `--group <group>`. Writes use only `pm disable-user --user 0`.
 
-Se um pacote falhar, o grupo para imediatamente. O histórico mantém cada pacote concluído como `applied` e a tentativa com resultado incerto como `unconfirmed`; os pacotes seguintes não são tentados. Verifique o relógio e use o rollback para recuperar o que já mudou antes de tentar novamente.
+If a package operation fails, the group stops immediately. The journal records each completed package as `applied` and the uncertain attempt as `unconfirmed`; later packages are not attempted. Check the watch and roll back recorded changes before trying again.
 
-Depois de cada grupo, confira rapidamente Samsung Health, frequência cardíaca, GPS, sincronização, notificações e chamadas no relógio. Se uma função essencial falhar, pare a otimização e faça rollback antes de prosseguir.
+After each group, quickly check Samsung Health, heart rate, GPS, sync, notifications, and calls on the watch. If an essential function fails, stop the optimization and roll back before proceeding.
 
-Para restaurar a mudança de um pacote:
+To restore one package change:
 
 ```sh
 python3 scripts/watchctl.py rollback --package com.example.music
 ```
 
-Para restaurar todas as mudanças registradas, em ordem inversa:
+To restore all recorded changes in reverse order:
 
 ```sh
 python3 scripts/watchctl.py rollback --all
 ```
 
-O rollback total mostra a lista de pacotes e pede `ALL`; cada pacote que precisa de escrita pede também sua confirmação exata. O CLI só toca em pacotes com operação registrada no histórico. Se o estado divergiu por uma ação externa, ele pede aprovação específica antes de desativar de novo; se o pacote já voltou ao estado anterior, registra que não precisou escrever. O histórico preserva tentativas de aplicação ou restauração não confirmadas.
+Total rollback previews the package list and asks you to type `ALL`. Each package that needs a write also requires its exact confirmation. The CLI only touches packages with recorded operations in the journal. If a package state diverged because of an external action, the CLI asks for specific approval before disabling it again. If the package is already in its previous state, the CLI records that no write was needed. The journal preserves application and rollback attempts whose outcomes could not be confirmed.
 
-Se a conexão ADB cair, reconecte o relógio antes do rollback: pareamento Wi-Fi (`adb pair`) se necessário, conexão (`adb connect`) e confirmação de um único relógio com `adb devices -l`. O endereço Wi-Fi pode mudar, mas a identidade estável do dispositivo continua vinculada ao snapshot.
+If ADB disconnects, reconnect the watch before rollback: run `adb pair` over Wi-Fi if needed, run `adb connect` with the current connection address, then confirm that `adb devices -l` shows only the watch. The Wi-Fi address may change, but the stable device fingerprint remains linked to the snapshot.
 
-Uma atualização do sistema ou mudança de variante invalida o snapshot da sessão para novas aplicações. O `apply` sempre refaz inventário e prévia e recusa uma variante, versão ou build diferente. Execute `inspect` e `plan` para revisar o estado atualizado, depois crie um snapshot em outro diretório privado para iniciar uma sessão nova; não sobrescreva o snapshot anterior. Exemplo: `python3 scripts/watchctl.py snapshot --state-dir "$HOME/Library/Application Support/cleanGalaxyWatch/R870XXU2"`, e passe o mesmo `--state-dir` aos comandos `apply` e `rollback` dessa nova sessão. O histórico antigo continua ligado ao relógio pela impressão digital estável e variante. Em um rollback antigo após atualização, confirme o nome exato do pacote para autorizar a restauração da operação registrada. O snapshot de configuração cobre apenas o estado dos pacotes e mudanças feitas pelo CLI; não é backup dos dados pessoais ou apps.
+A system update or model variant change invalidates the session snapshot for new applications. `apply` refreshes the inventory and preview and refuses a different variant, Android version, or build. Run `inspect` and `plan` to review the updated system, then create a snapshot in a separate private directory for a new session; do not overwrite the old snapshot. For example, run `python3 scripts/watchctl.py snapshot --state-dir "$HOME/Library/Application Support/cleanGalaxyWatch/R870XXU2"` and pass that same `--state-dir` to `apply` and `rollback` in the new session. The old journal remains linked to the watch by its stable fingerprint and variant. To roll back an old operation after an update, confirm the exact package name before restoring it. A configuration snapshot covers only package states and changes made by the CLI; it is not a backup of personal data or apps.
 
-## Desenvolvimento
+## Development
 
 ```sh
 python3 -m unittest discover -s tests
 ```
 
-Os testes exercitam o CLI com um ADB simulado; não precisam de relógio conectado.
+The tests exercise the CLI with simulated ADB and do not require a connected watch.

@@ -44,12 +44,12 @@ def adb(*args):
             ["adb", *args], capture_output=True, text=True, timeout=15, check=False
         )
     except FileNotFoundError as error:
-        raise InspectError("ADB não encontrado. Instale Android SDK Platform Tools.") from error
+        raise InspectError("ADB was not found. Install Android SDK Platform Tools.") from error
     except subprocess.TimeoutExpired as error:
-        raise InspectError("ADB não respondeu em 15 segundos.") from error
+        raise InspectError("ADB did not respond within 15 seconds.") from error
     if result.returncode:
         detail = result.stderr.strip() or result.stdout.strip()
-        raise InspectError(f"Falha no ADB: {detail or 'comando sem resposta'}")
+        raise InspectError(f"ADB command failed: {detail or 'no response'}")
     return result.stdout.strip()
 
 
@@ -61,22 +61,22 @@ def connected_watch():
             continue
         fields = line.split()
         if len(fields) < 2:
-            raise InspectError(f"Resposta de ADB devices inválida: {line}")
+            raise InspectError(f"Invalid response from ADB devices: {line}")
         devices.append((fields[0], fields[1]))
     if not devices:
-        raise InspectError("Nenhum dispositivo ADB conectado. Conecte o relógio via Wi-Fi.")
+        raise InspectError("No ADB device is connected. Connect the watch over Wi-Fi.")
     if len(devices) != 1:
-        raise InspectError("Há mais de um dispositivo ADB. Desconecte os demais antes de inspecionar.")
+        raise InspectError("More than one ADB device is connected. Disconnect the others before inspecting.")
     serial, state = devices[0]
     if state != "device":
-        raise InspectError(f"Dispositivo ADB indisponível ({state}). Reconecte o relógio.")
+        raise InspectError(f"ADB device is unavailable ({state}). Reconnect the watch.")
     return serial
 
 
 def property_value(serial, name):
     value = adb("-s", serial, "shell", "getprop", name)
     if not value:
-        raise InspectError(f"O relógio não informou {name}.")
+        raise InspectError(f"The watch did not report {name}.")
     return value
 
 
@@ -85,10 +85,10 @@ def packages(serial, flag):
     names = set()
     for line in output.splitlines():
         if not line.startswith("package:"):
-            raise InspectError(f"Resposta inválida do gerenciador de pacotes: {line}")
+            raise InspectError(f"Invalid response from package manager: {line}")
         name = line.removeprefix("package:")
         if not PACKAGE_NAME.fullmatch(name):
-            raise InspectError(f"Nome de pacote inválido: {name}")
+            raise InspectError(f"Invalid package name: {name}")
         names.add(name)
     return names
 
@@ -97,18 +97,18 @@ def inspect():
     serial = connected_watch()
     model = property_value(serial, "ro.product.model")
     if not WATCH4_MODELS.fullmatch(model):
-        raise InspectError(f"Modelo incompatível: {model}. Esta versão atende ao Galaxy Watch 4.")
+        raise InspectError(f"Incompatible model: {model}. This version supports the Galaxy Watch 4.")
     android_version = property_value(serial, "ro.build.version.release")
     build = property_value(serial, "ro.build.display.id")
     android_id = adb("-s", serial, "shell", "settings", "get", "secure", "android_id")
     if not re.fullmatch(r"[0-9a-fA-F]{1,16}", android_id):
-        raise InspectError("O relógio não informou um identificador estável; nenhuma mudança é permitida.")
+        raise InspectError("The watch did not report a stable identifier; no changes are allowed.")
     fingerprint = hashlib.sha256(android_id.casefold().encode("ascii")).hexdigest()
     enabled = packages(serial, "-e")
     disabled = packages(serial, "-d")
     overlap = enabled & disabled
     if overlap:
-        raise InspectError(f"Estados de pacotes inconsistentes: {', '.join(sorted(overlap))}")
+        raise InspectError(f"Inconsistent package states: {', '.join(sorted(overlap))}")
     return {
         "device": {
             "serial": serial,
@@ -127,14 +127,14 @@ def inspect():
 def plan(catalog_path, dispensable):
     protected = {name for name in dispensable if name.casefold() in ESSENTIAL_FUNCTIONS}
     if protected:
-        raise InspectError(f"Não é possível marcar função essencial como dispensável: {', '.join(sorted(protected))}")
+        raise InspectError(f"An essential function cannot be marked dispensable: {', '.join(sorted(protected))}")
     inventory = inspect()
     try:
         catalog = json.loads(Path(catalog_path).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
-        raise InspectError(f"Catálogo inválido ou inacessível: {error}") from error
+        raise InspectError(f"Catalog is invalid or inaccessible: {error}") from error
     if not isinstance(catalog, dict) or not isinstance(catalog.get("candidates"), list):
-        raise InspectError("Catálogo inválido: esperado objeto com lista 'candidates'.")
+        raise InspectError("Invalid catalog: expected an object with a 'candidates' list.")
 
     states = {item["name"]: item["state"] for item in inventory["packages"]}
     candidates = []
@@ -144,12 +144,12 @@ def plan(catalog_path, dispensable):
             not isinstance(item.get(key), str) or not item[key].strip()
             for key in ("package", "function", "reason", "risk", "group")
         ):
-            raise InspectError("Catálogo inválido: candidato incompleto.")
+            raise InspectError("Invalid catalog: incomplete candidate.")
         name = item["package"]
         if not PACKAGE_NAME.fullmatch(name) or item["risk"] not in {"low", "medium", "high"}:
-            raise InspectError(f"Catálogo inválido: pacote ou risco desconhecido em {name}.")
+            raise InspectError(f"Invalid catalog: unknown package or risk for {name}.")
         if name in seen:
-            raise InspectError(f"Catálogo inválido: pacote duplicado {name}.")
+            raise InspectError(f"Invalid catalog: duplicate package {name}.")
         seen.add(name)
         if (
             item["function"] not in dispensable
@@ -181,13 +181,13 @@ def plan(catalog_path, dispensable):
 def require_same_device(expected, actual):
     identity_fields = ("device_fingerprint", "model", "android_version", "build")
     if any(expected.get(field) != actual.get(field) for field in identity_fields):
-        raise InspectError("O relógio ou a build mudou desde o snapshot. Faça um novo inventário.")
+        raise InspectError("The watch or build changed since the snapshot. Run a new inventory.")
 
 
 def require_same_watch(expected, actual):
     identity_fields = ("device_fingerprint", "model")
     if any(expected.get(field) != actual.get(field) for field in identity_fields):
-        raise InspectError("O relógio conectado não corresponde ao snapshot; rollback interrompido.")
+        raise InspectError("The connected watch does not match the snapshot; rollback stopped.")
 
 
 def apply_candidates(args):
@@ -195,20 +195,20 @@ def apply_candidates(args):
     if args.group is not None:
         candidates = [item for item in preview["candidates"] if item["group"] == args.group]
         approval = args.group
-        selection_description = f"grupo {args.group}"
+        selection_description = f"group {args.group}"
     else:
         candidates = [item for item in preview["candidates"] if item["package"] == args.package]
         approval = args.package
-        selection_description = f"pacote {args.package}"
+        selection_description = f"package {args.package}"
     if not candidates:
-        raise InspectError("Seleção não consta como candidata habilitada no plano atual.")
+        raise InspectError("Selection is not an enabled candidate in the current plan.")
     snapshot = watch_state.load_snapshot(args.state_dir)
     require_same_device(snapshot["device"], preview["device"])
     for candidate in candidates:
         if snapshot["packages"].get(candidate["package"]) != "enabled":
             raise InspectError(
-                f"O snapshot não registra {candidate['package']} como habilitado. "
-                "Mudanças externas não podem entrar neste plano."
+                f"The snapshot does not record {candidate['package']} as enabled. "
+                "External changes cannot be included in this plan."
             )
     journal = watch_state.load_journal(args.state_dir)
     unresolved = next(
@@ -221,25 +221,25 @@ def apply_candidates(args):
     )
     if unresolved is not None:
         raise InspectError(
-            f"Há uma operação não confirmada para {unresolved.get('package', 'pacote desconhecido')}. "
-            "Verifique o relógio e execute rollback antes de outra aplicação."
+            f"There is an unconfirmed operation for {unresolved.get('package', 'unknown package')}. "
+            "Check the watch and run rollback before another application."
         )
 
-    print(f"Prévia para {preview['device']['model']} · build {preview['device']['build']}")
-    print(f"Seleção: {selection_description}")
+    print(f"Preview for {preview['device']['model']} · build {preview['device']['build']}")
+    print(f"Selection: {selection_description}")
     for candidate in candidates:
         print(
-            f"  {candidate['package']} · enabled · risco: {candidate['risk']} · "
+            f"  {candidate['package']} · enabled · risk: {candidate['risk']} · "
             f"{candidate['operation']}"
         )
         print(f"    {candidate['reason']}")
-    print("Operação: disable-user --user 0; restauração: enable --user 0")
+    print("Operation: disable-user --user 0; rollback: enable --user 0")
     try:
-        confirmation = input(f"Digite {approval} para aprovar: ")
+        confirmation = input(f"Type {approval} to approve: ")
     except EOFError as error:
-        raise InspectError("Aprovação ausente; nenhuma mudança foi aplicada.") from error
+        raise InspectError("Approval is missing; no changes were applied.") from error
     if confirmation != approval:
-        raise InspectError("Aprovação não corresponde; nenhuma mudança foi aplicada.")
+        raise InspectError("Approval does not match; no changes were applied.")
 
     active_entries = {}
     for candidate in candidates:
@@ -255,24 +255,24 @@ def apply_candidates(args):
         if previous is not None:
             if previous.get("status") != "applied":
                 raise InspectError(
-                    f"Há uma tentativa não confirmada para {name}; verifique o relógio e execute rollback."
+                    f"There is an unconfirmed attempt for {name}; check the watch and run rollback."
                 )
             active_entries[name] = previous
 
     approved_conflicts = set()
     for name, previous in active_entries.items():
         if previous.get("after_state", "disabled") == "enabled":
-            raise InspectError(f"O histórico ativo de {name} não permite outra desativação segura.")
+            raise InspectError(f"The active history for {name} does not allow another safe disable operation.")
         print(
-            f"Conflito: {name} estava desativado pelo CLI, mas agora está habilitado. "
-            "Uma ação externa pode ter alterado o relógio."
+            f"Conflict: {name} was disabled by the CLI but is enabled now. "
+            "An external action may have changed the watch."
         )
         try:
-            conflict_confirmation = input(f"Digite {name} para desativar mesmo assim: ")
+            conflict_confirmation = input(f"Type {name} to disable it anyway: ")
         except EOFError as error:
-            raise InspectError("Confirmação ausente; nenhuma mudança foi aplicada.") from error
+            raise InspectError("Confirmation is missing; no changes were applied.") from error
         if conflict_confirmation != name:
-            raise InspectError("Conflito não aprovado; nenhuma mudança foi aplicada.")
+            raise InspectError("Conflict was not approved; no changes were applied.")
         approved_conflicts.add(name)
 
     for candidate in candidates:
@@ -294,10 +294,10 @@ def apply_candidates(args):
             require_same_device(preview["device"], latest["device"])
         except InspectError as error:
             entry["status"] = "unconfirmed"
-            entry["error"] = f"Verificação antes da escrita falhou: {error}"
+            entry["error"] = f"Pre-write check failed: {error}"
             watch_state.save_journal(args.state_dir, journal)
             raise InspectError(
-                f"Grupo interrompido antes de escrever {name}; confirme o relógio e execute rollback. {error}"
+                f"Group stopped before writing {name}; check the watch and run rollback. {error}"
             ) from error
         latest_states = {item["name"]: item["state"] for item in latest["packages"]}
         if latest_states.get(name) != "enabled":
@@ -307,25 +307,25 @@ def apply_candidates(args):
             entry["detected_at"] = watch_state.now()
             watch_state.save_journal(args.state_dir, journal)
             raise InspectError(
-                f"Conflito: o estado de {name} mudou após a prévia e a aprovação "
-                f"({entry['observed_state']}); nenhuma escrita foi feita para esse pacote."
+                f"Conflict: the state of {name} changed after preview and approval "
+                f"({entry['observed_state']}); no write was made for this package."
             )
         try:
             adb("-s", preview["device"]["serial"], "shell", "pm", "disable-user", "--user", "0", name)
             if name not in packages(preview["device"]["serial"], "-d"):
-                raise InspectError("ADB não confirmou a desativação do pacote.")
+                raise InspectError("ADB did not confirm the package disable operation.")
         except InspectError as error:
             entry["status"] = "unconfirmed"
             entry["error"] = str(error)
             watch_state.save_journal(args.state_dir, journal)
             raise InspectError(
-                f"Grupo interrompido após falha em {name}; a tentativa foi registrada. "
-                f"Mudança não confirmada: {error}. Verifique o relógio e execute rollback."
+                f"Group stopped after a failure on {name}; the attempt was recorded. "
+                f"Change is unconfirmed: {error}. Check the watch and run rollback."
             ) from error
         entry["status"] = "applied"
         entry["finished_at"] = watch_state.now()
         watch_state.save_journal(args.state_dir, journal)
-        print(f"Desativado: {name}. O histórico local permite rollback.")
+        print(f"Disabled: {name}. The local journal supports rollback.")
 
 
 def rollback_one(args):
@@ -342,7 +342,7 @@ def rollback_one(args):
         None,
     )
     if entry is None:
-        raise InspectError("Nenhuma mudança ativa registrada para este pacote.")
+        raise InspectError("No active recorded change exists for this package.")
     inventory = inspect()
     require_same_watch(snapshot["device"], inventory["device"])
     build_changed = any(
@@ -350,27 +350,27 @@ def rollback_one(args):
         for field in ("android_version", "build")
     )
     if snapshot["packages"].get(args.package) != "enabled":
-        raise InspectError("O snapshot não permite restaurar este pacote com segurança.")
+        raise InspectError("The snapshot does not allow this package to be restored safely.")
     states = {item["name"]: item["state"] for item in inventory["packages"]}
     current = states.get(args.package)
     if current not in {"enabled", "disabled"}:
-        raise InspectError("Pacote não encontrado no relógio; restauração interrompida.")
+        raise InspectError("Package not found on the watch; rollback stopped.")
     before_state = entry.get("before_state", "enabled")
     after_state = entry.get("after_state", "disabled")
     if current == after_state:
-        print(f"Restauração: {args.package} está {current}; o CLI registrou {after_state}.")
-        print(f"Estado-alvo antes da mudança: {before_state}.")
+        print(f"Rollback: {args.package} is {current}; the CLI recorded {after_state}.")
+        print(f"Target state before the change: {before_state}.")
         if build_changed:
             print(
-                f"A versão ou build mudou desde o snapshot: {snapshot['device'].get('build')} "
-                f"→ {inventory['device'].get('build')}. Confirme a restauração desta operação registrada."
+                f"The version or build changed since the snapshot: {snapshot['device'].get('build')} "
+                f"→ {inventory['device'].get('build')}. Confirm rollback for this recorded operation."
             )
         try:
-            confirmation = input(f"Digite {args.package} para restaurar: ")
+            confirmation = input(f"Type {args.package} to roll it back: ")
         except EOFError as error:
-            raise InspectError("Confirmação ausente; nenhuma restauração foi aplicada.") from error
+            raise InspectError("Confirmation is missing; no rollback was applied.") from error
         if confirmation != args.package:
-            raise InspectError("Confirmação não corresponde ao pacote; nenhuma restauração foi aplicada.")
+            raise InspectError("Confirmation does not match the package; no rollback was applied.")
         entry["status"] = "rollback_pending"
         entry["rollback_started_at"] = watch_state.now()
         watch_state.save_journal(args.state_dir, journal)
@@ -380,29 +380,29 @@ def rollback_one(args):
             elif before_state == "disabled":
                 adb("-s", inventory["device"]["serial"], "shell", "pm", "disable-user", "--user", "0", args.package)
             else:
-                raise InspectError("Estado original registrado desconhecido; rollback interrompido.")
+                raise InspectError("The recorded original state is unknown; rollback stopped.")
             expected_flag = "-e" if before_state == "enabled" else "-d"
             if args.package not in packages(inventory["device"]["serial"], expected_flag):
-                raise InspectError("ADB não confirmou a restauração do pacote.")
+                raise InspectError("ADB did not confirm the package rollback.")
         except InspectError as error:
             entry["status"] = "rollback_unconfirmed"
             entry["rollback_error"] = str(error)
             watch_state.save_journal(args.state_dir, journal)
-            raise InspectError(f"Restauração não confirmada: {error}. Reconecte e tente rollback novamente.") from error
+            raise InspectError(f"Rollback is unconfirmed: {error}. Reconnect and retry rollback.") from error
         entry.pop("rollback_error", None)
         entry["rollback_result"] = before_state
     elif current == before_state:
         print(
-            f"Conflito resolvido sem escrita: {args.package} foi alterado fora do CLI e já está "
-            f"no estado-alvo {before_state}."
+            f"Conflict resolved without a write: {args.package} was changed outside the CLI and is already "
+            f"in the target state {before_state}."
         )
-        entry["rollback_result"] = f"já {before_state}; nenhuma escrita"
+        entry["rollback_result"] = f"already {before_state}; no write needed"
     else:
-        raise InspectError("Estado do pacote divergiu do histórico; rollback interrompido.")
+        raise InspectError("Package state differs from the journal; rollback stopped.")
     entry["status"] = "restored"
     entry["restored_at"] = watch_state.now()
     watch_state.save_journal(args.state_dir, journal)
-    print(f"Restaurado: {args.package}.")
+    print(f"Rolled back: {args.package}.")
 
 
 def rollback_all(args):
@@ -415,16 +415,16 @@ def rollback_all(args):
         and isinstance(entry.get("package"), str)
     ]
     if not operations:
-        raise InspectError("Nenhuma mudança ativa registrada para rollback total.")
-    print(f"Prévia do rollback total: {len(operations)} operação(ões) registrada(s), em ordem inversa.")
+        raise InspectError("No active recorded changes exist for total rollback.")
+    print(f"Total rollback preview: {len(operations)} recorded operation(s), in reverse order.")
     for name in operations:
         print(f"  {name}")
     try:
-        confirmation = input("Digite ALL para restaurar as mudanças registradas: ")
+        confirmation = input("Type ALL to roll back all recorded changes: ")
     except EOFError as error:
-        raise InspectError("Confirmação ausente; nenhuma restauração foi aplicada.") from error
+        raise InspectError("Confirmation is missing; no rollback was applied.") from error
     if confirmation != "ALL":
-        raise InspectError("Aprovação do rollback total não corresponde; nenhuma restauração foi aplicada.")
+        raise InspectError("Total rollback approval does not match; no rollback was applied.")
     failures = []
     failed_packages = set()
     for name in operations:
@@ -436,42 +436,42 @@ def rollback_all(args):
             failures.append(f"{name}: {error}")
             failed_packages.add(name)
     if failures:
-        raise InspectError("Rollback total incompleto; reconecte ADB e tente novamente. " + "; ".join(failures))
+        raise InspectError("Total rollback is incomplete; reconnect ADB and retry. " + "; ".join(failures))
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Inventário seguro do Galaxy Watch 4")
+    parser = argparse.ArgumentParser(description="Safely inspect and optimize a Galaxy Watch 4")
     commands = parser.add_subparsers(dest="command", required=True)
-    inspect_parser = commands.add_parser("inspect", help="Ler identidade e pacotes sem alterar o relógio")
-    inspect_parser.add_argument("--json", action="store_true", help="Emitir JSON para uso local")
-    plan_parser = commands.add_parser("plan", help="Mostrar candidatos sem alterar o relógio")
-    plan_parser.add_argument("--catalog", required=True, help="Catálogo local revisado em JSON")
+    inspect_parser = commands.add_parser("inspect", help="Read device identity and packages without changing the watch")
+    inspect_parser.add_argument("--json", action="store_true", help="Print JSON for local use")
+    plan_parser = commands.add_parser("plan", help="Preview candidates without changing the watch")
+    plan_parser.add_argument("--catalog", required=True, help="Reviewed local JSON catalog")
     plan_parser.add_argument(
-        "--dispensable", action="append", required=True, help="Função que você não usa; repetível"
+        "--dispensable", action="append", required=True, help="Function you do not use; repeatable"
     )
-    plan_parser.add_argument("--json", action="store_true", help="Emitir JSON para uso local")
-    snapshot_parser = commands.add_parser("snapshot", help="Guardar estado antes da primeira mudança")
+    plan_parser.add_argument("--json", action="store_true", help="Print JSON for local use")
+    snapshot_parser = commands.add_parser("snapshot", help="Save state before the first change")
     snapshot_parser.add_argument(
-        "--state-dir", type=Path, default=watch_state.DEFAULT_STATE_DIR, help="Diretório privado no Mac"
+        "--state-dir", type=Path, default=watch_state.DEFAULT_STATE_DIR, help="Private state directory on the Mac"
     )
-    apply_parser = commands.add_parser("apply", help="Desativar um candidato aprovado")
-    apply_parser.add_argument("--catalog", required=True, help="Catálogo local revisado em JSON")
+    apply_parser = commands.add_parser("apply", help="Disable approved candidates")
+    apply_parser.add_argument("--catalog", required=True, help="Reviewed local JSON catalog")
     apply_parser.add_argument("--dispensable", action="append", required=True)
     apply_selection = apply_parser.add_mutually_exclusive_group(required=True)
-    apply_selection.add_argument("--group", help="Aplicar todos os candidatos aprovados de um grupo")
-    apply_selection.add_argument("--package", help="Aplicar somente um candidato aprovado")
+    apply_selection.add_argument("--group", help="Apply all approved candidates in a group")
+    apply_selection.add_argument("--package", help="Apply only one approved candidate")
     apply_parser.add_argument("--state-dir", type=Path, default=watch_state.DEFAULT_STATE_DIR)
-    rollback_parser = commands.add_parser("rollback", help="Restaurar mudanças registradas")
+    rollback_parser = commands.add_parser("rollback", help="Roll back recorded changes")
     rollback_selection = rollback_parser.add_mutually_exclusive_group(required=True)
-    rollback_selection.add_argument("--package", help="Restaurar uma mudança registrada para este pacote")
-    rollback_selection.add_argument("--all", action="store_true", help="Reverter todas as mudanças registradas")
+    rollback_selection.add_argument("--package", help="Roll back a recorded change for this package")
+    rollback_selection.add_argument("--all", action="store_true", help="Roll back all recorded changes")
     rollback_parser.add_argument("--state-dir", type=Path, default=watch_state.DEFAULT_STATE_DIR)
     args = parser.parse_args()
 
     try:
         if args.command == "snapshot":
             path = watch_state.create_snapshot(args.state_dir, inspect())
-            print(f"Snapshot de configuração salvo em {path}.")
+            print(f"Configuration snapshot saved at {path}.")
             return 0
         if args.command == "apply":
             apply_candidates(args)
@@ -481,7 +481,7 @@ def main():
             return 0
         result = inspect() if args.command == "inspect" else plan(args.catalog, set(args.dispensable))
     except (InspectError, watch_state.StateError) as error:
-        print(f"Erro: {error}", file=sys.stderr)
+        print(f"Error: {error}", file=sys.stderr)
         return 1
 
     if args.json:
@@ -490,23 +490,23 @@ def main():
         device = result["device"]
         print(f"Galaxy Watch 4: {device['model']} ({device['serial']})")
         print(f"Android {device['android_version']} · build {device['build']}")
-        print(f"Pacotes: {len(result['packages'])}")
+        print(f"Packages: {len(result['packages'])}")
         for package in result["packages"]:
             print(f"  {package['state']:8} {package['name']}")
     else:
         device = result["device"]
-        print(f"Plano para {device['model']} ({device['serial']}) · build {device['build']}")
-        print(f"Funções dispensáveis: {', '.join(result['dispensable_functions'])}")
+        print(f"Plan for {device['model']} ({device['serial']}) · build {device['build']}")
+        print(f"Dispensable functions: {', '.join(result['dispensable_functions'])}")
         if not result["candidates"]:
-            print("Nenhum candidato habilitado encontrado no catálogo.")
+            print("No enabled candidates found in the catalog.")
         for item in result["candidates"]:
             print(
                 f"[{item['group']}] {item['package']} · {item['state']} · "
-                f"risco {item['risk']} · {item['operation']} "
-                f"(restauração após snapshot: {item['reversal_after_snapshot']})"
+                f"risk {item['risk']} · {item['operation']} "
+                f"(rollback after snapshot: {item['reversal_after_snapshot']})"
             )
             print(f"  {item['reason']}")
-        print("Prévia somente leitura. Nenhuma mudança foi aplicada.")
+        print("Read-only preview. No changes were applied.")
     return 0
 
 

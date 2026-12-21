@@ -120,7 +120,7 @@ class InspectCliTest(unittest.TestCase):
                         {
                             "package": "com.example.music",
                             "function": "music",
-                            "reason": "Não uso música no relógio",
+                            "reason": "I do not use music on the watch",
                             "risk": "low",
                             "group": "media",
                         }
@@ -164,7 +164,7 @@ class InspectCliTest(unittest.TestCase):
             {
                 "package": "com.example.podcast",
                 "function": "podcasts",
-                "reason": "Não uso podcasts no relógio",
+                "reason": "I do not use podcasts on the watch",
                 "risk": "medium",
                 "group": "media",
             }
@@ -215,7 +215,7 @@ class InspectCliTest(unittest.TestCase):
         result = self.run_inspect()
 
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("ADB não encontrado", result.stderr)
+        self.assertIn("ADB was not found", result.stderr)
 
     def test_multiple_devices_are_rejected_before_reading_properties(self):
         self.env["FAKE_DEVICES"] += "\nphone-1 device product:phone"
@@ -223,7 +223,7 @@ class InspectCliTest(unittest.TestCase):
         result = self.run_inspect()
 
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("mais de um dispositivo", result.stderr)
+        self.assertIn("More than one ADB device", result.stderr)
         self.assertEqual(self.log.read_text(encoding="utf-8").splitlines(), ["devices -l"])
 
     def test_other_watch_model_is_rejected_before_listing_packages(self):
@@ -232,7 +232,7 @@ class InspectCliTest(unittest.TestCase):
         result = self.run_inspect()
 
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Modelo incompatível", result.stderr)
+        self.assertIn("Incompatible model", result.stderr)
         self.assertNotIn("pm list packages", self.log.read_text(encoding="utf-8"))
 
     def test_plan_only_proposes_enabled_packages_for_selected_functions(self):
@@ -244,28 +244,28 @@ class InspectCliTest(unittest.TestCase):
                         {
                             "package": "com.example.music",
                             "function": "music",
-                            "reason": "App de música não utilizado",
+                            "reason": "Unused music app",
                             "risk": "low",
                             "group": "media",
                         },
                         {
                             "package": "com.samsung.health",
                             "function": "health",
-                            "reason": "Serviço essencial",
+                            "reason": "Essential service",
                             "risk": "high",
                             "group": "core",
                         },
                         {
                             "package": "com.example.unused",
                             "function": "music",
-                            "reason": "Já desativado",
+                            "reason": "Already disabled",
                             "risk": "low",
                             "group": "media",
                         },
                         {
                             "package": "com.example.absent",
                             "function": "music",
-                            "reason": "Não instalado",
+                            "reason": "Not installed",
                             "risk": "low",
                             "group": "media",
                         },
@@ -308,7 +308,7 @@ class InspectCliTest(unittest.TestCase):
                     {
                         "package": "com.example.music",
                         "function": "music",
-                        "reason": "App de música não utilizado",
+                        "reason": "Unused music app",
                         "risk": "low",
                         "group": "media",
                         "state": "enabled",
@@ -329,7 +329,7 @@ class InspectCliTest(unittest.TestCase):
                         {
                             "package": "com.samsung.health",
                             "function": "health",
-                            "reason": "Serviço de treino",
+                            "reason": "Workout service",
                             "risk": "high",
                             "group": "core",
                         }
@@ -348,7 +348,7 @@ class InspectCliTest(unittest.TestCase):
         )
 
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("função essencial", result.stderr)
+        self.assertIn("essential function", result.stderr)
         self.assertEqual(result.stdout, "")
 
     def test_plan_does_not_propose_vendor_package_mislabeled_as_music(self):
@@ -360,7 +360,7 @@ class InspectCliTest(unittest.TestCase):
                         {
                             "package": "com.samsung.health",
                             "function": "music",
-                            "reason": "Classificação errada",
+                            "reason": "Incorrect classification",
                             "risk": "low",
                             "group": "media",
                         }
@@ -451,7 +451,7 @@ class InspectCliTest(unittest.TestCase):
             check=False,
         )
         self.assertEqual(apply.returncode, 0, apply.stderr)
-        self.assertIn("Não uso música no relógio", apply.stdout)
+        self.assertIn("I do not use music on the watch", apply.stdout)
         self.assertEqual(json.loads(watch_state.read_text())["com.example.music"], "disabled")
 
         rollback = subprocess.run(
@@ -464,7 +464,7 @@ class InspectCliTest(unittest.TestCase):
         )
         self.assertEqual(rollback.returncode, 0, rollback.stderr)
         self.assertEqual(json.loads(watch_state.read_text())["com.example.music"], "enabled")
-        self.assertIn("Restaurado", rollback.stdout)
+        self.assertIn("Rolled back", rollback.stdout)
 
     def test_approved_group_disables_every_candidate_and_records_each_change(self):
         state_dir, watch_state, catalog = self.prepare_two_package_group()
@@ -496,7 +496,7 @@ class InspectCliTest(unittest.TestCase):
             {
                 "package": "com.example.video",
                 "function": "video",
-                "reason": "Não uso vídeo no relógio",
+                "reason": "I do not use video on the watch",
                 "risk": "low",
                 "group": "media",
             }
@@ -512,7 +512,7 @@ class InspectCliTest(unittest.TestCase):
         )
 
         self.assertNotEqual(failed.returncode, 0)
-        self.assertIn("Grupo interrompido", failed.stderr)
+        self.assertIn("Group stopped", failed.stderr)
         current = json.loads(watch_state.read_text(encoding="utf-8"))
         self.assertEqual(current["com.example.music"], "disabled")
         self.assertEqual(current["com.example.podcast"], "disabled")
@@ -532,7 +532,7 @@ class InspectCliTest(unittest.TestCase):
             {
                 "package": "com.example.other",
                 "function": "other",
-                "reason": "Não usado",
+                "reason": "Not used",
                 "risk": "low",
                 "group": "peripherals",
             }
@@ -555,7 +555,7 @@ class InspectCliTest(unittest.TestCase):
         )
 
         self.assertNotEqual(next_group.returncode, 0)
-        self.assertIn("não confirmada", next_group.stderr)
+        self.assertIn("unconfirmed", next_group.stderr)
         self.assertEqual(json.loads(watch_state.read_text(encoding="utf-8"))["com.example.other"], "enabled")
         new_commands = self.log.read_text(encoding="utf-8")[len(before_log):]
         self.assertNotIn("disable-user --user 0 com.example.other", new_commands)
@@ -603,7 +603,7 @@ class InspectCliTest(unittest.TestCase):
         )
 
         self.assertNotEqual(refused.returncode, 0)
-        self.assertIn("Conflito não aprovado", refused.stderr)
+        self.assertIn("Conflict was not approved", refused.stderr)
         self.assertEqual(json.loads(watch_state.read_text(encoding="utf-8"))["com.example.music"], "enabled")
         journal = json.loads((state_dir / "journal.json").read_text(encoding="utf-8"))
         self.assertEqual(len(journal), 1)
@@ -642,7 +642,7 @@ class InspectCliTest(unittest.TestCase):
         )
 
         self.assertNotEqual(applied.returncode, 0)
-        self.assertIn("mudou após a prévia", applied.stderr)
+        self.assertIn("changed after preview", applied.stderr)
         self.assertEqual(json.loads(watch_state.read_text(encoding="utf-8"))["com.example.music"], "disabled")
         self.assertNotIn("disable-user --user 0 com.example.music", self.log.read_text(encoding="utf-8"))
         journal = json.loads((state_dir / "journal.json").read_text(encoding="utf-8"))
@@ -671,7 +671,7 @@ class InspectCliTest(unittest.TestCase):
             {
                 "package": "com.example.audiobook",
                 "function": "music",
-                "reason": "Audiobooks não usados",
+                "reason": "Unused audiobooks",
                 "risk": "low",
                 "group": "media",
             }
@@ -700,7 +700,7 @@ class InspectCliTest(unittest.TestCase):
         )
 
         self.assertNotEqual(stale_apply.returncode, 0)
-        self.assertIn("build mudou", stale_apply.stderr)
+        self.assertIn("build changed", stale_apply.stderr)
         self.assertEqual(json.loads(watch_state.read_text(encoding="utf-8"))["com.example.music"], "enabled")
         self.assertEqual(json.loads((old_state_dir / "journal.json").read_text(encoding="utf-8")), [])
 
@@ -730,7 +730,7 @@ class InspectCliTest(unittest.TestCase):
         )
 
         self.assertNotEqual(refused.returncode, 0)
-        self.assertIn("Confirmação", refused.stderr)
+        self.assertIn("Confirmation", refused.stderr)
         self.assertEqual(json.loads(watch_state.read_text(encoding="utf-8"))["com.example.music"], "disabled")
 
         approved = self.run_cli(
@@ -755,7 +755,7 @@ class InspectCliTest(unittest.TestCase):
         )
 
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Snapshot de configuração ausente", result.stderr)
+        self.assertIn("Configuration snapshot is missing", result.stderr)
         self.assertEqual(json.loads(watch_state.read_text())["com.example.music"], "enabled")
         self.assertNotIn("disable-user --user", self.log.read_text(encoding="utf-8"))
 
@@ -780,7 +780,7 @@ class InspectCliTest(unittest.TestCase):
             check=False,
         )
         self.assertNotEqual(apply.returncode, 0)
-        self.assertIn("execute rollback", apply.stderr)
+        self.assertIn("run rollback", apply.stderr)
         self.assertEqual(json.loads(watch_state.read_text())["com.example.music"], "disabled")
         self.env.pop("FAKE_DISABLE_FAIL")
 
@@ -816,7 +816,7 @@ class InspectCliTest(unittest.TestCase):
         )
 
         self.assertNotEqual(apply.returncode, 0)
-        self.assertIn("Aprovação não corresponde", apply.stderr)
+        self.assertIn("Approval does not match", apply.stderr)
         self.assertEqual(json.loads(watch_state.read_text())["com.example.music"], "enabled")
         self.assertNotIn("disable-user --user", self.log.read_text(encoding="utf-8"))
 
@@ -890,7 +890,7 @@ class InspectCliTest(unittest.TestCase):
         )
 
         self.assertNotEqual(rollback.returncode, 0)
-        self.assertIn("O relógio conectado não corresponde", rollback.stderr)
+        self.assertIn("connected watch does not match", rollback.stderr)
         self.assertEqual(json.loads(watch_state.read_text())["com.example.music"], "disabled")
 
     def test_rollback_requires_confirmation_before_enabling_package(self):
@@ -902,7 +902,7 @@ class InspectCliTest(unittest.TestCase):
         )
 
         self.assertNotEqual(refused.returncode, 0)
-        self.assertIn("Confirmação", refused.stderr)
+        self.assertIn("Confirmation", refused.stderr)
         self.assertEqual(json.loads(watch_state.read_text())["com.example.music"], "disabled")
 
     def test_failed_rollback_is_recorded_and_can_be_retried(self):
