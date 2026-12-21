@@ -274,24 +274,6 @@ def apply_candidates(args):
 
     for candidate in candidates:
         name = candidate["package"]
-        latest = inspect()
-        require_same_device(preview["device"], latest["device"])
-        latest_states = {item["name"]: item["state"] for item in latest["packages"]}
-        if latest_states.get(name) != "enabled":
-            conflict = {
-                "package": name,
-                "group": candidate["group"],
-                "expected_state": "enabled",
-                "observed_state": latest_states.get(name, "missing"),
-                "status": "external_conflict",
-                "detected_at": watch_state.now(),
-            }
-            journal.append(conflict)
-            watch_state.save_journal(args.state_dir, journal)
-            raise InspectError(
-                f"Conflito: o estado de {name} mudou após a prévia e a aprovação "
-                f"({conflict['observed_state']}); nenhuma escrita foi feita para esse pacote."
-            )
         entry = {
             "package": name,
             "group": candidate["group"],
@@ -304,6 +286,27 @@ def apply_candidates(args):
             entry["overwrote_external_change"] = True
         journal.append(entry)
         watch_state.save_journal(args.state_dir, journal)
+        try:
+            latest = inspect()
+            require_same_device(preview["device"], latest["device"])
+        except InspectError as error:
+            entry["status"] = "unconfirmed"
+            entry["error"] = f"Verificação antes da escrita falhou: {error}"
+            watch_state.save_journal(args.state_dir, journal)
+            raise InspectError(
+                f"Grupo interrompido antes de escrever {name}; confirme o relógio e execute rollback. {error}"
+            ) from error
+        latest_states = {item["name"]: item["state"] for item in latest["packages"]}
+        if latest_states.get(name) != "enabled":
+            entry["status"] = "external_conflict"
+            entry["expected_state"] = "enabled"
+            entry["observed_state"] = latest_states.get(name, "missing")
+            entry["detected_at"] = watch_state.now()
+            watch_state.save_journal(args.state_dir, journal)
+            raise InspectError(
+                f"Conflito: o estado de {name} mudou após a prévia e a aprovação "
+                f"({entry['observed_state']}); nenhuma escrita foi feita para esse pacote."
+            )
         try:
             adb("-s", preview["device"]["serial"], "shell", "pm", "disable-user", "--user", "0", name)
             if name not in packages(preview["device"]["serial"], "-d"):
