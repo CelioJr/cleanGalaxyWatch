@@ -52,7 +52,7 @@ O snapshot e o histórico ficam em `~/Library/Application Support/cleanGalaxyWat
 python3 scripts/watchctl.py apply --catalog .local/candidates.json --dispensable music --group media
 ```
 
-O CLI mostra a prévia de cada candidato do grupo, com pacote, risco e motivo, e pede que você digite o nome exato do grupo para aprovar. O pacote do exemplo é fictício; substitua-o por candidatos reais da prévia. Para aprovar só um pacote, use `--package <pacote>` no lugar de `--group <grupo>`. As escritas usam apenas `pm disable-user --user 0`.
+O CLI mostra a prévia de cada candidato do grupo, com pacote, risco e motivo, e pede que você digite o nome exato do grupo para aprovar. Depois da aprovação, ele relê a identidade e o estado imediatamente antes de cada escrita. Se o estado mudou desde a prévia, interrompe o grupo e registra o conflito sem adicionar essa mudança externa ao rollback. O pacote do exemplo é fictício; substitua-o por candidatos reais da prévia. Para aprovar só um pacote, use `--package <pacote>` no lugar de `--group <grupo>`. As escritas usam apenas `pm disable-user --user 0`.
 
 Se um pacote falhar, o grupo para imediatamente. O histórico mantém cada pacote concluído como `applied` e a tentativa com resultado incerto como `unconfirmed`; os pacotes seguintes não são tentados. Verifique o relógio e use o rollback para recuperar o que já mudou antes de tentar novamente.
 

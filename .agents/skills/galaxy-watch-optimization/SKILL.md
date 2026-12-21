@@ -5,7 +5,7 @@ description: Orientar o inventário seguro de um Galaxy Watch 4 antes de planeja
 
 # Galaxy Watch Optimization
 
-Leia `GLOSSARY.md` e a especificação do projeto antes de orientar mudanças no relógio. O CLI oferece inventário, prévia, snapshot de configuração, aplicação de um pacote por vez e rollback. A validação no relógio real ainda está pendente.
+Leia `GLOSSARY.md` e a especificação do projeto antes de orientar mudanças no relógio. O CLI oferece inventário, prévia, snapshot de configuração, aplicação aprovada por grupo ou pacote e rollback. A validação no relógio real ainda está pendente.
 
 1. Oriente o usuário a parear o Galaxy Watch 4 por ADB via Wi-Fi conforme a [documentação da Samsung](https://developer.samsung.com/health/sensor/guide/connect-watch.html). Confirme que `adb devices -l` mostra apenas o relógio conectado.
 2. Execute `python3 scripts/watchctl.py inspect` para ver modelo, build e pacotes. Use `--json` somente quando for necessário processar a saída localmente.

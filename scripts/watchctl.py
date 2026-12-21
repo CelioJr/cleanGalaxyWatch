@@ -187,7 +187,7 @@ def require_same_watch(expected, actual):
         raise InspectError("O relógio conectado não corresponde ao snapshot; rollback interrompido.")
 
 
-def apply_group(args):
+def apply_candidates(args):
     preview = plan(args.catalog, set(args.dispensable))
     if args.group is not None:
         candidates = [item for item in preview["candidates"] if item["group"] == args.group]
@@ -274,6 +274,24 @@ def apply_group(args):
 
     for candidate in candidates:
         name = candidate["package"]
+        latest = inspect()
+        require_same_device(preview["device"], latest["device"])
+        latest_states = {item["name"]: item["state"] for item in latest["packages"]}
+        if latest_states.get(name) != "enabled":
+            conflict = {
+                "package": name,
+                "group": candidate["group"],
+                "expected_state": "enabled",
+                "observed_state": latest_states.get(name, "missing"),
+                "status": "external_conflict",
+                "detected_at": watch_state.now(),
+            }
+            journal.append(conflict)
+            watch_state.save_journal(args.state_dir, journal)
+            raise InspectError(
+                f"Conflito: o estado de {name} mudou após a prévia e a aprovação "
+                f"({conflict['observed_state']}); nenhuma escrita foi feita para esse pacote."
+            )
         entry = {
             "package": name,
             "group": candidate["group"],
@@ -308,7 +326,13 @@ def rollback_one(args):
     snapshot = watch_state.load_snapshot(args.state_dir)
     journal = watch_state.load_journal(args.state_dir)
     entry = next(
-        (item for item in reversed(journal) if item.get("package") == args.package and item.get("status") != "restored"),
+        (
+            item
+            for item in reversed(journal)
+            if item.get("package") == args.package
+            and item.get("status")
+            in {"pending", "applied", "unconfirmed", "rollback_pending", "rollback_unconfirmed"}
+        ),
         None,
     )
     if entry is None:
@@ -380,7 +404,9 @@ def rollback_all(args):
     operations = [
         entry["package"]
         for entry in reversed(journal)
-        if entry.get("status") != "restored" and isinstance(entry.get("package"), str)
+        if entry.get("status")
+        in {"pending", "applied", "unconfirmed", "rollback_pending", "rollback_unconfirmed"}
+        and isinstance(entry.get("package"), str)
     ]
     if not operations:
         raise InspectError("Nenhuma mudança ativa registrada para rollback total.")
@@ -442,7 +468,7 @@ def main():
             print(f"Snapshot de configuração salvo em {path}.")
             return 0
         if args.command == "apply":
-            apply_group(args)
+            apply_candidates(args)
             return 0
         if args.command == "rollback":
             rollback_all(args) if args.all else rollback_one(args)

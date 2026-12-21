@@ -42,6 +42,15 @@ elif len(args) >= 5 and args[:3] == ["-s", os.environ.get("FAKE_SERIAL", "watch-
     elif command == ["settings", "get", "secure", "android_id"]:
         print(os.environ.get("FAKE_ANDROID_ID", "0123456789abcdef"))
     elif command == ["pm", "list", "packages", "--user", "0", "-e"]:
+        package = os.environ.get("FAKE_EXTERNAL_CHANGE_ON_ENABLED_CHECK")
+        if package:
+            counter_path = Path(os.environ["FAKE_EXTERNAL_CHECK_COUNTER"])
+            count = int(counter_path.read_text()) if counter_path.exists() else 0
+            count += 1
+            counter_path.write_text(str(count))
+            if count == int(os.environ.get("FAKE_EXTERNAL_CHANGE_AT_ENABLED_CHECK", "2")):
+                state[package] = "disabled"
+                Path(state_path).write_text(json.dumps(state))
         print("\\n".join("package:" + name for name, value in state.items() if value == "enabled"))
     elif command == ["pm", "list", "packages", "--user", "0", "-d"]:
         print("\\n".join("package:" + name for name, value in state.items() if value == "disabled"))
@@ -584,6 +593,31 @@ class InspectCliTest(unittest.TestCase):
         journal = json.loads((state_dir / "journal.json").read_text(encoding="utf-8"))
         self.assertTrue(all(entry["status"] == "restored" for entry in journal))
         self.assertEqual(json.loads(watch_state.read_text(encoding="utf-8"))["com.example.music"], "enabled")
+
+    def test_apply_detects_an_external_change_after_preview_before_writing(self):
+        state_dir, watch_state, catalog = self.prepare_change()
+        self.assertEqual(self.run_cli("snapshot", "--state-dir", str(state_dir)).returncode, 0)
+        self.env["FAKE_EXTERNAL_CHANGE_ON_ENABLED_CHECK"] = "com.example.music"
+        self.env["FAKE_EXTERNAL_CHECK_COUNTER"] = str(Path(self.temp.name) / "enabled-list-count")
+
+        applied = self.run_cli(
+            "apply", "--state-dir", str(state_dir), "--catalog", str(catalog),
+            "--dispensable", "music", "--group", "media", answer="media\n",
+        )
+
+        self.assertNotEqual(applied.returncode, 0)
+        self.assertIn("mudou após a prévia", applied.stderr)
+        self.assertEqual(json.loads(watch_state.read_text(encoding="utf-8"))["com.example.music"], "disabled")
+        self.assertNotIn("disable-user --user 0 com.example.music", self.log.read_text(encoding="utf-8"))
+        journal = json.loads((state_dir / "journal.json").read_text(encoding="utf-8"))
+        self.assertEqual(journal[-1]["status"], "external_conflict")
+
+        rollback = self.run_cli(
+            "rollback", "--state-dir", str(state_dir), "--package", "com.example.music",
+        )
+
+        self.assertNotEqual(rollback.returncode, 0)
+        self.assertEqual(json.loads(watch_state.read_text(encoding="utf-8"))["com.example.music"], "disabled")
 
     def test_group_checks_every_external_conflict_before_writing_any_package(self):
         state_dir, watch_state, catalog = self.prepare_two_package_group()
