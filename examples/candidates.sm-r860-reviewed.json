@@ -6,7 +6,7 @@
   "review_status": "Reviewed candidate associations only. This is not a validated profile or evidence of battery gain.",
   "review_notes": [
     "The owner confirmed that voice assistants, Bixby, Google Assistant, and watch payments are unused.",
-    "The owner-provided read-only inventory listed these four candidate packages as active.",
+    "A read-only ADB inventory of the owner's connected watch listed these four candidate packages as active.",
     "Google Play currently identifies com.google.android.wearable.assistant as Google Gemini on Wear OS; confirm the owner also does not use Gemini before considering that candidate.",
     "Samsung Internet was absent from the reviewed inventory and is not included."
   ],
