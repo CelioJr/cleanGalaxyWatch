@@ -11,4 +11,4 @@ Leia `GLOSSARY.md` e a especificação do projeto antes de orientar mudanças no
 2. Execute `python3 scripts/watchctl.py inspect` para ver modelo, build e pacotes. Use `--json` somente quando for necessário processar a saída localmente.
 3. Se o ADB estiver ausente, houver mais de um dispositivo, o estado estiver offline ou o modelo não for Galaxy Watch 4, pare e explique o erro. Não adivinhe uma lista de pacotes para desativar.
 4. Trate a saída bruta como dado local do usuário. Não publique identificadores do dispositivo nem inventários completos no GitHub.
-5. Até que snapshot, plano, aplicação e rollback sejam implementados e validados, não altere pacotes do relógio.
+5. Até que snapshot de configuração, plano, aplicação e rollback sejam implementados e validados, não altere pacotes do relógio.

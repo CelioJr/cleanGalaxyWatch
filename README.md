@@ -1,6 +1,6 @@
 # cleanGalaxyWatch
 
-Ferramentas para investigar bateria e desempenho do Galaxy Watch 4 durante exercícios. O projeto está sendo construído por etapas. **Neste momento, apenas o inventário somente leitura está disponível.** O CLI ainda não desativa pacotes nem cria snapshots.
+Ferramentas para investigar bateria e desempenho do Galaxy Watch 4 durante exercícios. O projeto está sendo construído por etapas. **Neste momento, apenas o inventário somente leitura está disponível.** O CLI ainda não desativa pacotes nem cria snapshots de configuração.
 
 ## Requisitos
 
